@@ -1,4 +1,5 @@
 import unittest
+import unittest.mock
 from datetime import datetime, timedelta, timezone
 from unittest.mock import patch
 
@@ -53,12 +54,12 @@ class BudgetTests(unittest.TestCase):
 
 class PageTests(unittest.TestCase):
     def entry(self, at):
-        return {"papers": {"name": "audio/papers-x.mp3", "url": "https://blob/p.mp3",
+        return {"papers": {"name": "audio/papers-x.mp3",
                            "text": "Uno.\n\nDos.", "at": at.isoformat()}}
 
     def test_audio_only_shows_on_its_madrid_day(self):
         with patch.object(server.storage, "read_json", return_value=self.entry(NOW)):
-            self.assertEqual(server.audio_for("papers", NOW)["src"], "https://blob/p.mp3")
+            self.assertEqual(server.audio_for("papers", NOW)["src"], "/audio/audio/papers-x.mp3")
             self.assertIsNone(server.audio_for("papers", NOW + timedelta(days=1)))
             self.assertIsNone(server.audio_for("main", NOW))
 
@@ -71,7 +72,7 @@ class PageTests(unittest.TestCase):
         with patch.object(server.storage, "read_json", side_effect=read_json):
             html = server.app.test_client().get("/papers").get_data(as_text=True)
         soup = BeautifulSoup(html, "lxml")
-        self.assertEqual(soup.select_one("audio.audio-player")["src"], "https://blob/p.mp3")
+        self.assertEqual(soup.select_one("audio.audio-player")["src"], "/audio/audio/papers-x.mp3")
         self.assertEqual([p.text for p in soup.select(".audio-text p")], ["Uno.", "Dos."])
 
     def test_dev_route_rejects_other_paths(self):
@@ -80,3 +81,48 @@ class PageTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class RedisStorageTests(unittest.TestCase):
+    def setUp(self):
+        self.db = {}
+
+        def fake_post(url, headers, json, timeout):
+            cmd, key, *rest = json
+            result = {"GET": lambda: self.db.get(key), "SET": lambda: self.db.update({key: rest[0]}) or "OK",
+                      "DEL": lambda: int(self.db.pop(key, None) is not None),
+                      "EXISTS": lambda: int(key in self.db)}[cmd]()
+            resp = unittest.mock.Mock()
+            resp.json.return_value = {"result": result}
+            return resp
+
+        env = {"KV_REST_API_URL": "https://kv.test", "KV_REST_API_TOKEN": "t"}
+        self.patches = [patch.dict("os.environ", env), patch.object(server.storage.httpx, "post", fake_post)]
+        for p in self.patches:
+            p.start()
+
+    def tearDown(self):
+        for p in self.patches:
+            p.stop()
+
+    def test_json_and_bytes_roundtrip_and_delete(self):
+        s = server.storage
+        s.write_json("x.json", {"a": "ñ"})
+        s.write_bytes("audio/a.mp3", b"\x00\xffID3")
+        self.assertEqual(s.read_json("x.json"), {"a": "ñ"})
+        self.assertEqual(s.read_bytes("audio/a.mp3"), b"\x00\xffID3")
+        self.assertTrue(s.exists("audio/a.mp3"))
+        s.delete("audio/a.mp3")
+        self.assertIsNone(s.read_bytes("audio/a.mp3"))
+
+    def test_config_files_fall_back_to_disk(self):
+        self.assertIsNotNone(server.storage.read_json("feeds.json"))
+
+    def test_audio_route_serves_ranges(self):
+        server.storage.write_bytes("audio/main-1.mp3", bytes(range(100)))
+        client = server.app.test_client()
+        full = client.get("/audio/audio/main-1.mp3")
+        self.assertEqual((full.status_code, full.mimetype, len(full.data)), (200, "audio/mpeg", 100))
+        part = client.get("/audio/audio/main-1.mp3", headers={"Range": "bytes=10-19"})
+        self.assertEqual((part.status_code, part.data), (206, bytes(range(10, 20))))
+        self.assertEqual(client.get("/audio/audio/nope.mp3").status_code, 404)

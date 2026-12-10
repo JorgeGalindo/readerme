@@ -3,12 +3,12 @@
 Runs from launchd right after spain_ai.py (ops/com.jorge.readerme-ia.plist).
 For each tab with something new since its last audio, `claude -p` (the Claude
 subscription, not the paid API) writes a short spoken script in Spanish, and
-ElevenLabs reads it. The mp3 and audio.json go to Vercel Blob; the page shows
+ElevenLabs reads it. The mp3 and audio.json go to Redis (Upstash); the page shows
 a player only when the audio is from today.
 
 Spending guard, checked against the ElevenLabs plan on every run:
   - readerme spends at most READERME_AUDIO_CAP credits per billing period
-    (default 40 000; the ledger lives in Blob, audio_ledger.json);
+    (default 40 000; the ledger lives in Redis, audio_ledger.json);
   - it never takes the account below READERME_AUDIO_RESERVE (default 40 %) of
     the plan's credits, so the explainers keep their share;
   - Flash v2.5 costs half a credit per character.
@@ -18,7 +18,7 @@ A tab that does not fit is skipped and logged; nothing else changes.
     .venv/bin/python audio_ai.py --dry-run  # scripts + cost estimate, no audio
     .venv/bin/python audio_ai.py --force    # redo tabs already voiced
 
-Needs BLOB_READ_WRITE_TOKEN in .env.local and the ElevenLabs key in
+Needs KV_REST_API_URL/TOKEN in .env.local and the ElevenLabs key in
 ELEVENLABS_API_KEY or the Keychain (service «elevenlabs-api-key»).
 """
 
@@ -191,7 +191,7 @@ def tts(text: str, voice: str, key: str) -> bytes:
     body = {"text": text, "model_id": TTS_MODEL, "language_code": "es",
             "voice_settings": {"stability": 0.5, "similarity_boost": 0.75, "speed": 1.05}}
     r = eleven("POST", f"/v1/text-to-speech/{voice}", key,
-               params={"output_format": "mp3_44100_64"}, json=body)
+               params={"output_format": "mp3_22050_32"}, json=body)
     if not r.content:
         raise RuntimeError("ElevenLabs returned no audio")
     return r.content
@@ -248,8 +248,9 @@ def main() -> int:
     args = parser.parse_args()
 
     load_dotenv(ROOT / ".env.local")
-    if not os.environ.get("BLOB_READ_WRITE_TOKEN"):
-        print("BLOB_READ_WRITE_TOKEN missing: run `vercel env pull .env.local` in the repo", file=sys.stderr)
+    if not storage.remote_enabled():
+        print("KV_REST_API_URL/TOKEN missing: run `vercel env pull --environment=production .env.local`",
+              file=sys.stderr)
         return 2
 
     now = datetime.now(timezone.utc)
@@ -292,7 +293,7 @@ def main() -> int:
         if audio.get(s, {}).get("name"):
             old_names.append(audio[s]["name"])
         covered = (urls.get(s, []) + list(audio.get(s, {}).get("covered") or []))[:500]
-        audio[s] = {"name": name, "url": storage.public_url(name), "text": scripts[s],
+        audio[s] = {"name": name, "text": scripts[s],
                     "at": now.isoformat(), "for": stamps.get(s, ""), "covered": covered,
                     "chars": len(scripts[s]), "voice": voice, "model": TTS_MODEL}
         ledger["credits"] += len(scripts[s]) * CREDITS_PER_CHAR

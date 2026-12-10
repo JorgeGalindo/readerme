@@ -2,14 +2,14 @@
 
 Runs from launchd (ops/com.jorge.readerme-ia.plist) every morning after the
 Vercel nightly. It reads spain.json, polls.json and markets.json from Vercel
-Blob, asks `claude -p` (Jorge's Claude subscription, not the paid API) to pick
+Redis (Upstash), asks `claude -p` (Jorge's Claude subscription, not the paid API) to pick
 the ten articles that matter for political risk and to write a short factual
 briefing, and writes spain.json back with both.
 
     .venv/bin/python spain_ai.py          # skip if today's file already has it
     .venv/bin/python spain_ai.py --force  # redo it anyway
 
-Needs BLOB_READ_WRITE_TOKEN in .env.local (`vercel env pull .env.local`).
+Needs KV_REST_API_URL/TOKEN in .env.local (`vercel env pull --environment=production .env.local`).
 """
 
 import argparse
@@ -148,10 +148,11 @@ def main() -> int:
     args = parser.parse_args()
 
     # Only here, never at import: tests import this module and must not see
-    # the production Blob token. storage reads the variable at call time.
+    # the production Redis credentials. storage reads the variable at call time.
     load_dotenv(ROOT / ".env.local")
-    if not os.environ.get("BLOB_READ_WRITE_TOKEN"):
-        print("BLOB_READ_WRITE_TOKEN missing: run `vercel env pull .env.local` in the repo", file=sys.stderr)
+    if not storage.remote_enabled():
+        print("KV_REST_API_URL/TOKEN missing: run `vercel env pull --environment=production .env.local`",
+              file=sys.stderr)
         return 2
 
     spain = storage.read_json("spain.json") or {}

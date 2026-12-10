@@ -1,4 +1,4 @@
-"""Storage adapter: filesystem in dev, Vercel Blob in prod.
+"""Storage adapter: Upstash Redis in prod, filesystem in dev.
 
 Public API:
     read_json(name) -> dict | list | None
@@ -7,23 +7,26 @@ Public API:
     write_bytes(name, data, content_type="application/octet-stream") -> None
     exists(name) -> bool
     delete(name) -> None
-    public_url(name) -> str | None
+    remote_enabled() -> bool
 
 Backend selection:
-    If BLOB_READ_WRITE_TOKEN is set in the environment → Vercel Blob.
+    If KV_REST_API_URL and KV_REST_API_TOKEN are set → Upstash Redis (REST),
+    the same database that holds the read ledger (read_store.py). Each file
+    is one string key `readerme:file:<name>`, base64 so mp3s fit too.
     Otherwise → local data/ directory next to this file.
 
-Names are bare filenames like "main.json" or "markets.json"; the adapter
-prefixes them with the right path/prefix per backend.
+Until December 2026 the files lived in Vercel Blob. The Hobby plan suspended
+the store on 5 Dec 2026 for exceeding its quota (every cold request listed
+the whole store, an "advanced operation"), and the site went blank. Redis
+reads are single GETs, well inside Upstash's free tier.
 
-Read fallback in Blob mode: if a name isn't in Blob yet (e.g. config files
-like feeds.json that ship with the deploy), we fall through to the local
-filesystem. This lets feeds.json/profile.json live in git and the rest of
-data/ live in Blob without code branching everywhere.
+Read fallback: if a name isn't in Redis (config files like feeds.json that
+ship with the deploy), we fall through to the local filesystem.
 """
 
 from __future__ import annotations
 
+import base64
 import json
 import os
 import pathlib
@@ -33,15 +36,7 @@ import httpx
 from local_files import atomic_write
 
 DATA_DIR = pathlib.Path(__file__).parent / "data"
-BLOB_PREFIX = "readerme/"  # all blobs live under this folder in the store
-
-
-def _blob_token() -> str | None:
-    return os.environ.get("BLOB_READ_WRITE_TOKEN")
-
-
-def _blob_enabled() -> bool:
-    return bool(_blob_token())
+KEY_PREFIX = "readerme:file:"
 
 
 # ---------- local filesystem backend ----------
@@ -65,108 +60,50 @@ def _local_exists(name: str) -> bool:
     return _local_path(name).exists()
 
 
-# ---------- Vercel Blob backend ----------
-# Docs: https://vercel.com/docs/storage/vercel-blob/using-blob-sdk
-# REST API used directly to keep the dependency surface minimal.
+# ---------- Upstash Redis backend ----------
 
-_BLOB_API = "https://blob.vercel-storage.com"
-_blob_url_cache: dict[str, str] = {}  # name -> public URL
+def _kv_url() -> str | None:
+    return os.environ.get("KV_REST_API_URL") or os.environ.get("UPSTASH_REDIS_REST_URL")
 
 
-def _blob_key(name: str) -> str:
-    return f"{BLOB_PREFIX}{name}"
+def _kv_token() -> str | None:
+    return os.environ.get("KV_REST_API_TOKEN") or os.environ.get("UPSTASH_REDIS_REST_TOKEN")
 
 
-def _blob_list() -> dict[str, str]:
-    """List all blobs under our prefix. Returns {pathname: public_url}."""
-    token = _blob_token()
-    if not token:
-        return {}
-    out: dict[str, str] = {}
-    cursor = None
-    while True:
-        params = {"prefix": BLOB_PREFIX, "limit": "1000"}
-        if cursor:
-            params["cursor"] = cursor
-        r = httpx.get(_BLOB_API, params=params,
-                      headers={"authorization": f"Bearer {token}"}, timeout=15)
-        r.raise_for_status()
-        data = r.json()
-        for b in data.get("blobs", []):
-            out[b["pathname"]] = b["url"]
-        cursor = data.get("cursor")
-        if not cursor:
-            break
-    return out
+def remote_enabled() -> bool:
+    return bool(_kv_url() and _kv_token())
 
 
-def _blob_url(name: str) -> str | None:
-    """Resolve a blob name to its public URL. Caches the listing."""
-    if not _blob_url_cache:
-        _blob_url_cache.update(_blob_list())
-    return _blob_url_cache.get(_blob_key(name))
-
-
-def _blob_invalidate(name: str) -> None:
-    _blob_url_cache.pop(_blob_key(name), None)
-
-
-def _blob_read_bytes(name: str) -> bytes | None:
-    url = _blob_url(name)
-    if not url:
-        return None
-    try:
-        r = httpx.get(url, timeout=30, follow_redirects=True)
-        r.raise_for_status()
-        return r.content
-    except Exception:
-        return None
-
-
-def _blob_write_bytes(name: str, data: bytes, content_type: str) -> None:
-    token = _blob_token()
-    if not token:
-        raise RuntimeError("BLOB_READ_WRITE_TOKEN not set")
-    key = _blob_key(name)
-    # All flags go as headers, not query params. Mirrors @vercel/blob SDK.
-    # `x-add-random-suffix: 0` keeps a stable pathname.
-    # `x-allow-overwrite: 1` lets re-uploads replace the existing blob.
-    r = httpx.put(
-        f"{_BLOB_API}/{key}",
-        headers={
-            "authorization": f"Bearer {token}",
-            "x-api-version": "7",
-            "x-content-type": content_type,
-            "x-add-random-suffix": "0",
-            "x-allow-overwrite": "1",
-        },
-        content=data,
-        timeout=60,
-    )
+def _kv(command: list) -> Any:
+    r = httpx.post(_kv_url(), headers={"authorization": f"Bearer {_kv_token()}"},
+                   json=command, timeout=30)
     r.raise_for_status()
     body = r.json()
-    _blob_url_cache[key] = body["url"]
+    if not isinstance(body, dict) or "result" not in body:
+        raise RuntimeError(f"Invalid KV response: {str(body)[:200]}")
+    return body["result"]
 
 
-def _blob_exists(name: str) -> bool:
-    return _blob_url(name) is not None
+def _key(name: str) -> str:
+    return KEY_PREFIX + name
 
 
 # ---------- public API ----------
 
 def read_bytes(name: str) -> bytes | None:
-    """Read raw bytes. Tries Blob first if enabled, then falls back to local."""
-    if _blob_enabled():
-        b = _blob_read_bytes(name)
-        if b is not None:
-            return b
+    """Read raw bytes. Tries Redis first if enabled, then falls back to local."""
+    if remote_enabled():
+        value = _kv(["GET", _key(name)])
+        if value is not None:
+            return base64.b64decode(value)
     return _local_read_bytes(name)
 
 
 def write_bytes(name: str, data: bytes, content_type: str = "application/octet-stream") -> None:
-    """Write raw bytes. Goes to Blob if enabled, else local."""
-    if _blob_enabled():
-        _blob_write_bytes(name, data, content_type)
+    """Write raw bytes. Goes to Redis if enabled, else local. content_type is kept
+    for callers; the server sets the type when it serves a file."""
+    if remote_enabled():
+        _kv(["SET", _key(name), base64.b64encode(data).decode("ascii")])
     else:
         _local_write_bytes(name, data)
 
@@ -189,32 +126,14 @@ def write_json(name: str, obj: Any) -> None:
 
 
 def exists(name: str) -> bool:
-    """Check existence in Blob (if enabled) or local."""
-    if _blob_enabled() and _blob_exists(name):
+    if remote_enabled() and _kv(["EXISTS", _key(name)]):
         return True
     return _local_exists(name)
 
 
 def delete(name: str) -> None:
-    """Remove a file from Blob (if enabled) or local disk. Missing is fine."""
-    if _blob_enabled():
-        url = _blob_url(name)
-        if url:
-            r = httpx.post(f"{_BLOB_API}/delete", json={"urls": [url]}, timeout=30,
-                           headers={"authorization": f"Bearer {_blob_token()}", "x-api-version": "7"})
-            r.raise_for_status()
-            _blob_invalidate(name)
+    """Remove a file. Missing is fine."""
+    if remote_enabled():
+        _kv(["DEL", _key(name)])
         return
     _local_path(name).unlink(missing_ok=True)
-
-
-def public_url(name: str) -> str | None:
-    """Public URL for direct download (e.g. mp3 redirects). None if not in Blob."""
-    if _blob_enabled():
-        return _blob_url(name)
-    return None
-
-
-def refresh_blob_cache() -> None:
-    """Force a re-list. Useful after a write from another process."""
-    _blob_url_cache.clear()

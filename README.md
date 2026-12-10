@@ -2,7 +2,9 @@
 
 Lector personal con cinco pestañas (Portadas, Main, España, Thinktanks, Papers) y mercados de predicción.
 
-Desde noviembre de 2026 nada de lo que corre en Vercel llama a una API de pago. La única parte con IA (elegir el radar de España y escribir su briefing) la hace el Mac mini cada mañana con `claude -p`, que va con la suscripción de Claude, no con créditos de la API. Si el mini no la hace, la pestaña se actualiza igual, sin esa selección. El audio del briefing (OpenAI TTS) y el texto generado del botón Compartir se quitaron.
+Desde noviembre de 2026 nada de lo que corre en Vercel llama a una API de pago. Las partes con IA las hace el Mac mini cada mañana con `claude -p`, que va con la suscripción de Claude, no con créditos de la API: el radar y el briefing de España y, desde diciembre de 2026, un resumen en audio de cada pestaña con voz de ElevenLabs. Si el mini no las hace, las pestañas se actualizan igual, sin radar ni audio. El texto generado del botón Compartir se quitó.
+
+Los datos viven en Redis (Upstash, el mismo del registro de leídos). Hasta el 5 de diciembre de 2026 estaban en Vercel Blob, y el plan Hobby suspendió el almacén por pasarse del cupo: cada petición en frío listaba el almacén entero, que es la operación cara. La web se quedó en blanco hasta el cambio.
 
 ## Cómo funciona
 
@@ -18,6 +20,8 @@ Vercel, 02:00 UTC (/api/nightly/curate, sin modelos)
 Mac mini, 07:00 y 09:30 (launchd com.jorge.readerme-ia)
   spain_ai.py: spain.json + polls.json + markets.json ─► claude -p ─► spain.json
                (radar de 10 noticias con su frase + briefing en texto)
+  audio_ai.py: lo nuevo de cada pestaña ─► claude -p (guiones) ─► ElevenLabs
+               ─► audio/<pestaña>-<fecha>.mp3 + audio.json ─► reproductor en la pestaña
 
 Al abrir Portadas: /api/portadas/<medio>, una petición por periódico
 ```
@@ -92,17 +96,34 @@ El histórico de 30 días sale del CLOB, de uno en uno con reintentos y una segu
 
 ## IA en el mini
 
-`spain_ai.py` lee `spain.json`, `polls.json` y `markets.json` del Blob, manda las candidatas a `claude -p` (modelo `claude-sonnet-5-5`, sin herramientas, salida validada con `--json-schema`) y vuelve a escribir `spain.json` con el radar y el briefing. Si ya está hecho para el ciclo de hoy no repite (`--force` para rehacerlo). Si la nightly reescribe el fichero mientras Claude responde, no pisa nada y lo deja para la siguiente pasada. Un fallo deja una notificación en el Mac y una línea en `~/Library/Logs/readerme-ia.log`.
+`spain_ai.py` lee `spain.json`, `polls.json` y `markets.json` de Redis, manda las candidatas a `claude -p` (modelo `claude-sonnet-5-5`, sin herramientas, salida validada con `--json-schema`) y vuelve a escribir `spain.json` con el radar y el briefing. Si ya está hecho para el ciclo de hoy no repite (`--force` para rehacerlo). Si la nightly reescribe el fichero mientras Claude responde, no pisa nada y lo deja para la siguiente pasada. Un fallo deja una notificación en el Mac y una línea en `~/Library/Logs/readerme-ia.log`.
 
 Instalación en el mini:
 
 ```bash
 cd ~/repos/readerme
 python3 -m venv .venv && .venv/bin/pip install -r requirements.txt
-vercel env pull .env.local            # trae BLOB_READ_WRITE_TOKEN (entorno Development)
+vercel env pull --environment=production .env.local   # trae KV_REST_API_URL/TOKEN
 cp ops/com.jorge.readerme-ia.plist ~/Library/LaunchAgents/
 launchctl bootstrap gui/$(id -u) ~/Library/LaunchAgents/com.jorge.readerme-ia.plist
 .venv/bin/python spain_ai.py          # prueba a mano
+```
+
+## Resúmenes en audio
+
+`audio_ai.py` corre en el mini justo después de `spain_ai.py`. Para cada pestaña con algo nuevo desde su último audio (España: el briefing de hoy; Main, Thinktanks y Papers: lo que no se ha resumido antes y tiene menos de una semana), una sola llamada a `claude -p` escribe guiones de 60-75 segundos en castellano hablado, y ElevenLabs Flash v2.5 los lee (mp3 de 32 kbps). Cada pestaña enseña arriba un reproductor, con el texto desplegable y controles en la pantalla de bloqueo, solo si el audio es de hoy (hora de Madrid). Los mp3 los sirve `/audio/<nombre>` con soporte de rangos, que Safari necesita.
+
+Gasto, comprobado contra el plan de ElevenLabs en cada pasada (`/v1/user/subscription`):
+- readerme gasta como mucho `READERME_AUDIO_CAP` créditos por periodo de facturación (40.000 por defecto; la cuenta va en `audio_ledger.json`);
+- nunca deja la cuenta por debajo de `READERME_AUDIO_RESERVE` (40 % del plan), para que los explainers tengan su parte;
+- Flash cuesta medio crédito por carácter: unos 550 créditos por pestaña y día.
+Si una pestaña no cabe, se queda sin audio y lo dice el log.
+
+La voz es una del catálogo marcada como española, nunca una clonada; `READERME_VOICE_ID` fija otra. La clave sale de `ELEVENLABS_API_KEY` o del Llavero (servicio `elevenlabs-api-key`).
+
+```bash
+.venv/bin/python audio_ai.py --dry-run   # guiones y coste estimado, sin audio
+.venv/bin/python audio_ai.py --force     # rehace pestañas ya leídas hoy
 ```
 
 ## Ciclo diario
@@ -131,13 +152,12 @@ python3 -m venv .venv
 En local no hace falta ninguna clave: los datos viven en disco bajo `data/`.
 
 Producción en Vercel (`https://readerme.vercel.app`) usa:
-- `BLOB_READ_WRITE_TOKEN`: Vercel Blob (los JSON de la nightly)
-- `KV_REST_API_URL` / `KV_REST_API_TOKEN`: Upstash Redis (read ledger)
+- `KV_REST_API_URL` / `KV_REST_API_TOKEN`: Upstash Redis (los JSON de la nightly, los mp3 y el read ledger)
 - `CRON_SECRET`: protege `/api/nightly/*`
 
 `ANTHROPIC_API_KEY`, `OPENAI_API_KEY` y `OPENAI_TTS_VOICE` ya no se usan.
 
-Si no hay `BLOB_READ_WRITE_TOKEN` en el entorno, `storage.py` cae al filesystem
+`BLOB_READ_WRITE_TOKEN` ya no se usa. Si no hay `KV_REST_API_URL` en el entorno, `storage.py` cae al filesystem
 local automáticamente: `python run.py serve` y `python run.py nightly` siguen
 funcionando igual sin tocar nada.
 
@@ -168,18 +188,19 @@ readerme/
 ├── substack.py       # posts de dominio propio -> open.substack.com (Universal Links)
 ├── spain.py          # /espana: RSS y radar sin modelo
 ├── spain_ai.py       # radar + briefing con `claude -p`, corre en el mini
+├── audio_ai.py       # resumen en audio por pestaña: `claude -p` + ElevenLabs, en el mini
 ├── polls.py          # encuestas
 ├── markets.py        # Polymarket: selección automática (Main + España)
 ├── portadas.py       # titular de apertura de cada periódico
 ├── nightly.py        # CLI nocturno (dev local)
 ├── server.py         # Flask + rutas /api/portadas/<id>, /api/read, /api/nightly/curate
 ├── app.py            # entry point para Vercel (re-exporta server.app)
-├── storage.py        # adaptador Blob (prod) / filesystem (dev)
+├── storage.py        # adaptador Redis (prod) / filesystem (dev)
 ├── read_store.py     # adaptador KV (prod) / JSON local (dev)
 ├── templates/        # portadas, index, espana, thinktanks, papers, _markets (macro)
 ├── static/           # style.css, portadas.js, markets.js, share.js, read.js, home.js
 ├── ops/              # plist de launchd del mini
-├── data/             # feeds.json + profile.json (config); outputs en Blob
+├── data/             # feeds.json + profile.json (config); outputs en Redis
 ├── vercel.json       # región cdg1 + cron (02:00 UTC)
 └── requirements.txt
 ```
@@ -194,6 +215,7 @@ readerme/
 | `/espana` | GET | España |
 | `/thinktanks` | GET | Thinktanks |
 | `/papers` | GET | Papers |
+| `/audio/<nombre>` | GET | mp3 del resumen de una pestaña (admite rangos) |
 | `/api/read` | POST | Marcar URL como leída (KV ledger) |
 | `/api/read/clear` | POST | Vaciar ledger |
 | `/api/nightly/curate` | GET | Cron nocturno — fetch + curate |
@@ -211,4 +233,4 @@ Estas pruebas simulan fallos de persistencia, cola de lecturas, reintentos, borr
 
 ## Stack
 
-Python 3.13 · Flask en Vercel Functions (cdg1) · Vercel Blob (artefactos) · Upstash Redis vía Vercel KV (read ledger) · Vercel Cron · `claude -p` en el Mac mini (radar y briefing de España) · Chart.js · Polymarket Gamma + CLOB · httpx + BeautifulSoup + lxml.
+Python 3.13 · Flask en Vercel Functions (cdg1) · Upstash Redis (artefactos y read ledger) · Vercel Cron · `claude -p` en el Mac mini (radar, briefing y guiones) · ElevenLabs Flash v2.5 · Chart.js · Polymarket Gamma + CLOB · httpx + BeautifulSoup + lxml.

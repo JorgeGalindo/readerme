@@ -2,7 +2,7 @@
 
 No route calls a model: the AI steps (España radar + briefing, and the spoken
 summary of each tab) run on the Mac mini with `claude -p`, see spain_ai.py and
-audio_ai.py. The pages only read what the mini left in Blob.
+audio_ai.py. The pages only read what the mini left in Redis.
 """
 
 import os
@@ -10,7 +10,9 @@ import traceback
 from datetime import datetime, timezone
 from zoneinfo import ZoneInfo
 
-from flask import Flask, render_template, request, jsonify, redirect, Response, abort
+import io
+
+from flask import Flask, render_template, request, jsonify, send_file, abort
 
 import markets
 import read_store
@@ -68,22 +70,23 @@ def audio_for(section: str, now: datetime | None = None) -> dict | None:
     now = now or datetime.now(timezone.utc)
     if not entry.get("name") or at.astimezone(MADRID).date() != now.astimezone(MADRID).date():
         return None
-    return {"src": entry.get("url") or f"/audio/{entry['name']}", "text": entry.get("text", ""),
+    return {"src": f"/audio/{entry['name']}", "text": entry.get("text", ""),
             "at": at.astimezone(MADRID).strftime("%H:%M"), "label": AUDIO_LABEL.get(section, section)}
 
 
 @app.route("/audio/<path:name>")
 def audio_file(name: str):
-    """Dev fallback for mp3s on local disk; in production audio.json holds the Blob URL."""
+    """A tab's mp3 from storage. Range requests work (Safari needs them to play
+    and seek); the name carries its timestamp, so it never changes."""
     if not name.startswith("audio/") or ".." in name or not name.endswith(".mp3"):
         abort(404)
-    url = storage.public_url(name)
-    if url:
-        return redirect(url)
     data = storage.read_bytes(name)
     if data is None:
         abort(404)
-    return Response(data, mimetype="audio/mpeg")
+    response = send_file(io.BytesIO(data), mimetype="audio/mpeg", conditional=True,
+                         download_name=name.rsplit("/", 1)[-1])
+    response.headers["Cache-Control"] = "public, max-age=31536000, s-maxage=31536000, immutable"
+    return response
 
 
 @app.route("/")
