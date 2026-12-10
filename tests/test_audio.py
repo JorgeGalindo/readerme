@@ -13,12 +13,13 @@ NOW = datetime(2026, 12, 10, 8, 0, tzinfo=timezone.utc)
 
 def main_item(i, hours_ago):
     return {"title": f"Post {i}", "source_url": f"https://ex.com/{i}", "summary": "x",
-            "_added_at": (NOW - timedelta(hours=hours_ago)).isoformat()}
+            "published_date": (NOW - timedelta(hours=hours_ago)).isoformat(),
+            "_added_at": NOW.isoformat()}
 
 
 class NewItemsTests(unittest.TestCase):
     def test_skips_covered_and_stale_items_newest_first(self):
-        data = {"articles": [main_item(1, 200), main_item(2, 5), main_item(3, 2), main_item(4, 1)]}
+        data = {"articles": [main_item(1, 60), main_item(2, 5), main_item(3, 2), main_item(4, 1)]}
         got = audio_ai.new_items("main", data, {"https://ex.com/4"}, NOW)
         self.assertEqual([i["title"] for i in got], ["Post 3", "Post 2"])
 

@@ -83,17 +83,22 @@ def _url(item: dict) -> str:
 
 
 def new_items(section: str, data: dict, covered: set[str], now: datetime) -> list[dict]:
-    """Items not voiced before and not older than FRESH_DAYS (undated ones count)."""
+    """Items not voiced before and published within the tab's window (undated ones count).
+
+    Main goes by publication date, newest first, over two days: after a lost
+    feed state the nightly re-adds whole feeds with today's _added_at."""
     items = data.get("articles") or []
+    window = timedelta(days=2 if section == "main" else FRESH_DAYS)
+    epoch = datetime.min.replace(tzinfo=timezone.utc)
     if section == "main":
-        items = sorted(items, key=lambda a: a.get("_added_at") or "", reverse=True)
+        items = sorted(items, key=lambda a: _when(a.get("published_date")) or epoch, reverse=True)
     out = []
     for item in items:
         url = _url(item)
         if not url or url in covered:
             continue
-        when = _when(item.get("_added_at") or item.get("published_date") or item.get("date"))
-        if when and now - when > timedelta(days=FRESH_DAYS):
+        when = _when(item.get("published_date") or item.get("date") or item.get("_added_at"))
+        if when and now - when > window:
             continue
         out.append(item)
         if len(out) == MAX_ITEMS[section]:
