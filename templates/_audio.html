@@ -1,0 +1,17 @@
+{# Today's spoken summary of the tab, written and voiced on the mini
+   (audio_ai.py). Nothing is shown when there is no audio from today. #}
+{% macro audio_block(audio) %}
+{% if audio %}
+<section class="audio-summary">
+  <h2 class="section-title">Resumen en audio</h2>
+  <audio class="audio-player" controls preload="none" playsinline
+         src="{{ audio.src }}" data-title="readerme · {{ audio.label }}"></audio>
+  <details class="audio-text">
+    <summary>Texto del resumen</summary>
+    {% for p in audio.text.split('\n\n') if p.strip() %}<p>{{ p.strip() }}</p>{% endfor %}
+  </details>
+  <p class="briefing-meta">Guion de Claude y voz de ElevenLabs · {{ audio.at }}</p>
+</section>
+<script src="/static/audio.js" defer></script>
+{% endif %}
+{% endmacro %}

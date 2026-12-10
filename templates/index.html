@@ -13,6 +13,7 @@
   <link rel="stylesheet" href="/static/style.css">
 </head>
 {% from '_markets.html' import markets_block %}
+{% from '_audio.html' import audio_block %}
 <body>
   <header>
     <h1>readerme <span class="meta">{{ generated_at }} &middot; <span id="unreadCount">{{ articles|length }}</span> sin leer &middot; <a href="#" class="reset-link" onclick="event.preventDefault(); resetRead()">borrar leídos</a></span></h1>
@@ -32,6 +33,8 @@
       <p>{{ 'Todo leído por ahora.' if has_items else 'Todavía no hay artículos.' }}</p>
     </div>
     {% endif %}
+
+    {{ audio_block(audio) }}
 
     {{ markets_block(markets) }}
 

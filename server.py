@@ -1,14 +1,16 @@
 """Minimal Flask server for the readerme microsite.
 
-No route calls a model: the only AI step (España radar + briefing) runs on the
-Mac mini with `claude -p`, see spain_ai.py.
+No route calls a model: the AI steps (España radar + briefing, and the spoken
+summary of each tab) run on the Mac mini with `claude -p`, see spain_ai.py and
+audio_ai.py. The pages only read what the mini left in Blob.
 """
 
 import os
 import traceback
 from datetime import datetime, timezone
+from zoneinfo import ZoneInfo
 
-from flask import Flask, render_template, request, jsonify
+from flask import Flask, render_template, request, jsonify, redirect, Response, abort
 
 import markets
 import read_store
@@ -52,6 +54,38 @@ def _stamp(iso: str) -> str:
         return ""
 
 
+MADRID = ZoneInfo("Europe/Madrid")
+AUDIO_LABEL = {"espana": "España", "main": "Main", "thinktanks": "Thinktanks", "papers": "Papers"}
+
+
+def audio_for(section: str, now: datetime | None = None) -> dict | None:
+    """Today's spoken summary of a tab (Madrid date), or None."""
+    entry = (storage.read_json("audio.json") or {}).get(section) or {}
+    try:
+        at = datetime.fromisoformat(entry.get("at", ""))
+    except ValueError:
+        return None
+    now = now or datetime.now(timezone.utc)
+    if not entry.get("name") or at.astimezone(MADRID).date() != now.astimezone(MADRID).date():
+        return None
+    return {"src": entry.get("url") or f"/audio/{entry['name']}", "text": entry.get("text", ""),
+            "at": at.astimezone(MADRID).strftime("%H:%M"), "label": AUDIO_LABEL.get(section, section)}
+
+
+@app.route("/audio/<path:name>")
+def audio_file(name: str):
+    """Dev fallback for mp3s on local disk; in production audio.json holds the Blob URL."""
+    if not name.startswith("audio/") or ".." in name or not name.endswith(".mp3"):
+        abort(404)
+    url = storage.public_url(name)
+    if url:
+        return redirect(url)
+    data = storage.read_bytes(name)
+    if data is None:
+        abort(404)
+    return Response(data, mimetype="audio/mpeg")
+
+
 @app.route("/")
 def front_pages():
     return render_template("portadas.html", newspapers=portadas.NEWSPAPERS)
@@ -87,6 +121,7 @@ def index():
         generated_at=generated_at,
         total=len(articles),
         has_items=bool(data.get("articles")),
+        audio=audio_for("main"),
     )
 
 
@@ -110,6 +145,7 @@ def espana():
         polls=polls_data,
         markets=markets.load("markets.json"),
         generated_at=_stamp(spain_data.get("generated_at", "")),
+        audio=audio_for("espana"),
     )
 
 
@@ -141,6 +177,7 @@ def thinktanks():
         sections=sections,
         generated_at=generated_at,
         has_items=bool(tt_data.get("articles")),
+        audio=audio_for("thinktanks"),
     )
 
 
@@ -161,7 +198,8 @@ def papers():
         by_source.setdefault(a.get("source", "Other"), []).append(a)
 
     return render_template("papers.html", by_source=by_source,
-                           generated_at=generated_at, has_items=bool(data.get("articles")))
+                           generated_at=generated_at, has_items=bool(data.get("articles")),
+                           audio=audio_for("papers"))
 
 
 @app.route("/api/read", methods=["POST"])

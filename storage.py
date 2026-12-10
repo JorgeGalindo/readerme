@@ -6,6 +6,8 @@ Public API:
     read_bytes(name) -> bytes | None
     write_bytes(name, data, content_type="application/octet-stream") -> None
     exists(name) -> bool
+    delete(name) -> None
+    public_url(name) -> str | None
 
 Backend selection:
     If BLOB_READ_WRITE_TOKEN is set in the environment → Vercel Blob.
@@ -191,6 +193,19 @@ def exists(name: str) -> bool:
     if _blob_enabled() and _blob_exists(name):
         return True
     return _local_exists(name)
+
+
+def delete(name: str) -> None:
+    """Remove a file from Blob (if enabled) or local disk. Missing is fine."""
+    if _blob_enabled():
+        url = _blob_url(name)
+        if url:
+            r = httpx.post(f"{_BLOB_API}/delete", json={"urls": [url]}, timeout=30,
+                           headers={"authorization": f"Bearer {_blob_token()}", "x-api-version": "7"})
+            r.raise_for_status()
+            _blob_invalidate(name)
+        return
+    _local_path(name).unlink(missing_ok=True)
 
 
 def public_url(name: str) -> str | None:

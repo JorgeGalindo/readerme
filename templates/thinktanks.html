@@ -12,6 +12,7 @@
   <link href="https://fonts.googleapis.com/css2?family=Roboto+Mono:ital,wght@0,300;0,400;0,500;0,600;0,700;1,400&display=swap" rel="stylesheet">
   <link rel="stylesheet" href="/static/style.css">
 </head>
+{% from '_audio.html' import audio_block %}
 <body>
   <header>
     <h1>readerme <span class="meta">{{ generated_at }} &middot; <a href="#" class="reset-link" onclick="event.preventDefault(); resetRead()">borrar leídos</a></span></h1>
@@ -26,6 +27,7 @@
   </header>
 
   <main>
+    {{ audio_block(audio) }}
     {% if not sections %}
     <div class="empty">
       <p>{{ 'Todo leído por ahora.' if has_items else 'No hay publicaciones de thinktanks todavía.' }}</p>

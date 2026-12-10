@@ -595,3 +595,10 @@ footer {
     padding-bottom: calc(48px + env(safe-area-inset-bottom));
   }
 }
+
+/* Spoken summary of a tab (audio_ai.py on the mini) */
+
+.audio-summary { margin-bottom: 24px; }
+.audio-player { width: 100%; margin: 4px 0 8px; }
+.audio-text summary { font-size: 0.75rem; color: var(--text-secondary); cursor: pointer; margin-bottom: 8px; }
+.audio-text p { font-size: 0.85rem; line-height: 1.7; margin-bottom: 12px; }

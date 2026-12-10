@@ -13,6 +13,7 @@
   <link rel="stylesheet" href="/static/style.css">
 </head>
 {% from '_markets.html' import markets_block %}
+{% from '_audio.html' import audio_block %}
 <body>
   <header>
     <h1>readerme <span class="meta">{{ generated_at }} &middot; <a href="#" class="reset-link" onclick="event.preventDefault(); resetRead()">borrar leídos</a></span></h1>
@@ -33,6 +34,8 @@
       <code>python run.py curate-spain</code>
     </div>
     {% endif %}
+
+    {{ audio_block(audio) }}
 
     {% if briefing %}
     <section class="briefing">
