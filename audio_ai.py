@@ -8,7 +8,7 @@ a player only when the audio is from today.
 
 Spending guard, checked against the ElevenLabs plan on every run:
   - readerme spends at most READERME_AUDIO_CAP credits per billing period
-    (default 40 000; the ledger lives in Redis, audio_ledger.json, and counts
+    (default 30 000; the ledger lives in Redis, audio_ledger.json, and counts
     ElevenLabs' own character-cost header);
   - it never takes the account below READERME_AUDIO_RESERVE (default 40 %) of
     the plan's credits, so the explainers keep their share. This needs the
@@ -20,6 +20,7 @@ A tab that does not fit is skipped and logged; nothing else changes.
     .venv/bin/python audio_ai.py            # normal run
     .venv/bin/python audio_ai.py --dry-run  # scripts + cost estimate, no audio
     .venv/bin/python audio_ai.py --force    # redo tabs already voiced
+    .venv/bin/python audio_ai.py --force --only main papers
 
 Needs CRON_SECRET in .env.local and the ElevenLabs key in
 ELEVENLABS_API_KEY or the Keychain (service «elevenlabs-api-key»).
@@ -49,9 +50,13 @@ MODEL = os.environ.get("READERME_MODEL", "claude-sonnet-5-5")
 ELEVEN_API = "https://api.elevenlabs.io"
 TTS_MODEL = os.environ.get("READERME_TTS_MODEL", "eleven_flash_v2_5")
 CREDITS_PER_CHAR = {"eleven_flash_v2_5": 0.5, "eleven_turbo_v2_5": 0.5}.get(TTS_MODEL, 1.0)
-CAP = int(os.environ.get("READERME_AUDIO_CAP", "40000"))
+CAP = int(os.environ.get("READERME_AUDIO_CAP", "30000"))
 RESERVE = float(os.environ.get("READERME_AUDIO_RESERVE", "0.4"))
-FALLBACK_VOICE = "JBFqnCBsd6RMkjVDRZzb"  # ElevenLabs premade, multilingual
+# Charlotte (ElevenLabs premade): a low, calm female voice. Chosen on
+# 10-dic-2026 from six premade female voices reading the same Spanish
+# paragraph: lowest median pitch (151 Hz), steady intonation, clean Whisper
+# transcript. READERME_VOICE_ID overrides it.
+VOICE = os.environ.get("READERME_VOICE_ID", "XB0fDUnXU5powFXDhCwa")
 
 # Order = priority when the budget only covers some tabs.
 SECTIONS = ("espana", "main", "thinktanks", "papers")
@@ -191,27 +196,10 @@ def subscription(key: str) -> dict | None:
             "reset": int(d.get("next_character_count_reset_unix") or 0)}
 
 
-def pick_voice(key: str) -> str:
-    """READERME_VOICE_ID, else a premade or library voice labelled Spanish. Never a clone."""
-    if os.environ.get("READERME_VOICE_ID"):
-        return os.environ["READERME_VOICE_ID"]
-    try:
-        voices = eleven("GET", "/v1/voices", key).json().get("voices", [])
-    except RuntimeError:  # key without voices_read
-        return FALLBACK_VOICE
-    for v in voices:
-        if v.get("category") in ("cloned", "professional"):
-            continue
-        labels = " ".join(str(x) for x in (v.get("labels") or {}).values()).lower()
-        if "spanish" in labels or "castilian" in labels or "spain" in labels:
-            return v["voice_id"]
-    return FALLBACK_VOICE
-
-
 def tts(text: str, voice: str, key: str) -> tuple[bytes, float]:
     """The mp3 and what it cost, from ElevenLabs' character-cost header when sent."""
     body = {"text": text, "model_id": TTS_MODEL, "language_code": "es",
-            "voice_settings": {"stability": 0.5, "similarity_boost": 0.75, "speed": 1.05}}
+            "voice_settings": {"stability": 0.65, "similarity_boost": 0.75, "speed": 0.95}}
     r = eleven("POST", f"/v1/text-to-speech/{voice}", key,
                params={"output_format": "mp3_22050_32"}, json=body)
     if not r.content:
@@ -251,7 +239,8 @@ def plan_budget(scripts: dict[str, str], sub: dict | None, ledger: dict,
 
 # ---------- run ----------
 
-def gather(audio: dict, force: bool, now: datetime) -> tuple[dict[str, str], dict[str, list[str]], dict[str, str]]:
+def gather(audio: dict, force: bool, now: datetime,
+           only: set[str] | None = None) -> tuple[dict[str, str], dict[str, list[str]], dict[str, str]]:
     """Material for the prompt, the urls it covers and the source stamp per tab."""
     material, urls, stamps = {}, {}, {}
     spain = storage.read_json("spain.json") or {}
@@ -266,11 +255,13 @@ def gather(audio: dict, force: bool, now: datetime) -> tuple[dict[str, str], dic
         stamps[s] = data.get("generated_at", "")
         if not force and audio.get(s, {}).get("for") == stamps[s]:
             continue
-        covered = set(audio.get(s, {}).get("covered") or [])
+        covered = set() if force else set(audio.get(s, {}).get("covered") or [])
         items = new_items(s, data, covered, now)
         if items:
             material[s] = "\n".join(_item_line(i) for i in items)
             urls[s] = [_url(i) for i in items]
+    if only:
+        material = {s: m for s, m in material.items() if s in only}
     return material, urls, stamps
 
 
@@ -278,6 +269,7 @@ def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument("--force", action="store_true", help="redo tabs already voiced for today's data")
     parser.add_argument("--dry-run", action="store_true", help="write the scripts and estimate, no audio")
+    parser.add_argument("--only", nargs="+", choices=SECTIONS, help="limit the run to these tabs")
     args = parser.parse_args()
 
     load_dotenv(ROOT / ".env.local")
@@ -288,7 +280,7 @@ def main() -> int:
 
     now = datetime.now(timezone.utc)
     audio = storage.read_json("audio.json") or {}
-    material, urls, stamps = gather(audio, args.force, now)
+    material, urls, stamps = gather(audio, args.force, now, set(args.only or []))
     if not material:
         print(f"{datetime.now():%Y-%m-%d %H:%M} — audio: nothing new")
         return 0
@@ -319,7 +311,7 @@ def main() -> int:
     if not chosen:
         return 0
 
-    voice = pick_voice(key)
+    voice = VOICE
     old_names = []
     for s in chosen:
         name = f"audio/{s}-{now:%Y%m%d-%H%M}.mp3"

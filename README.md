@@ -114,16 +114,17 @@ launchctl bootstrap gui/$(id -u) ~/Library/LaunchAgents/com.jorge.readerme-ia.pl
 `audio_ai.py` corre en el mini justo después de `spain_ai.py`. Para cada pestaña con algo nuevo desde su último audio (España: el briefing de hoy; Main, Thinktanks y Papers: lo que no se ha resumido antes y tiene menos de una semana), una sola llamada a `claude -p` escribe guiones de 60-75 segundos en castellano hablado, y ElevenLabs Flash v2.5 los lee (mp3 de 32 kbps). Cada pestaña enseña arriba un reproductor, con el texto desplegable y controles en la pantalla de bloqueo, solo si el audio es de hoy (hora de Madrid). Los mp3 los sirve `/audio/<nombre>` con soporte de rangos, que Safari necesita.
 
 Gasto, comprobado contra el plan de ElevenLabs en cada pasada (`/v1/user/subscription`):
-- readerme gasta como mucho `READERME_AUDIO_CAP` créditos por periodo de facturación (40.000 por defecto; la cuenta va en `audio_ledger.json`);
+- readerme gasta como mucho `READERME_AUDIO_CAP` créditos por periodo de facturación (30.000 por defecto; la cuenta va en `audio_ledger.json`);
 - nunca deja la cuenta por debajo de `READERME_AUDIO_RESERVE` (40 % del plan), para que los explainers tengan su parte;
 - el gasto se apunta con la cabecera `character-cost` de cada audio: la primera pasada (10-dic-2026) costó unos 240 créditos por pestaña, menos de 1.000 al día con las cuatro.
-Si una pestaña no cabe, se queda sin audio y lo dice el log. La clave actual no tiene el permiso `user_read`: sin él no se ve el plan, el periodo es el mes natural y solo cuenta el tope. Tampoco tiene `voices_read`, así que la voz es la de reserva (George, multilingüe) salvo que se fije `READERME_VOICE_ID`.
+Si una pestaña no cabe, se queda sin audio y lo dice el log. La clave actual no tiene el permiso `user_read`: sin él no se ve el plan, el periodo es el mes natural y solo cuenta el tope. 
 
-Con `voices_read`, la voz es una del catálogo marcada como española, nunca una clonada; `READERME_VOICE_ID` fija otra. La clave sale de `ELEVENLABS_API_KEY` o del Llavero (servicio `elevenlabs-api-key`).
+La voz es Charlotte, del catálogo de ElevenLabs: femenina, grave y calmada (velocidad 0,95, estabilidad 0,65). Se eligió el 10-dic-2026 entre seis voces femeninas del catálogo leyendo el mismo párrafo en castellano: la de tono medio más bajo (151 Hz), entonación estable y transcripción limpia con Whisper. `READERME_VOICE_ID` fija otra. La clave sale de `ELEVENLABS_API_KEY` o del Llavero (servicio `elevenlabs-api-key`).
 
 ```bash
 .venv/bin/python audio_ai.py --dry-run   # guiones y coste estimado, sin audio
 .venv/bin/python audio_ai.py --force     # rehace pestañas ya leídas hoy
+.venv/bin/python audio_ai.py --force --only main papers   # solo esas pestañas
 ```
 
 ## Ciclo diario
