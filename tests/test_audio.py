@@ -127,3 +127,21 @@ class RedisStorageTests(unittest.TestCase):
         part = client.get("/audio/audio/main-1.mp3", headers={"Range": "bytes=10-19"})
         self.assertEqual((part.status_code, part.data), (206, bytes(range(10, 20))))
         self.assertEqual(client.get("/audio/audio/nope.mp3").status_code, 404)
+
+
+class StoreEndpointTests(unittest.TestCase):
+    def test_needs_the_secret_and_a_plain_name(self):
+        client = server.app.test_client()
+        with patch.dict("os.environ", {"CRON_SECRET": "s3"}), \
+             patch.object(server.storage, "write_bytes") as write, \
+             patch.object(server.storage, "read_bytes", return_value=b"{}"):
+            self.assertEqual(client.put("/api/store/spain.json", data=b"x").status_code, 401)
+            self.assertEqual(client.put("/api/store/spain.json", data=b"x",
+                                        headers={"Authorization": "Bearer nope"}).status_code, 401)
+            ok = {"Authorization": "Bearer s3"}
+            self.assertEqual(client.put("/api/store/spain.json", data=b"x", headers=ok).status_code, 200)
+            write.assert_called_once_with("spain.json", b"x")
+            self.assertEqual(client.get("/api/store/audio/main-1.mp3", headers=ok).data, b"{}")
+            self.assertEqual(client.get("/api/store/feeds.py", headers=ok).status_code, 404)
+        with patch.dict("os.environ", {"CRON_SECRET": ""}):
+            self.assertEqual(client.get("/api/store/spain.json").status_code, 401)

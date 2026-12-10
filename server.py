@@ -10,9 +10,11 @@ import traceback
 from datetime import datetime, timezone
 from zoneinfo import ZoneInfo
 
+import hmac
 import io
+import re
 
-from flask import Flask, render_template, request, jsonify, send_file, abort
+from flask import Flask, render_template, request, jsonify, send_file, abort, Response
 
 import markets
 import read_store
@@ -238,6 +240,33 @@ def _cron_authorized() -> bool:
     if not expected:
         return True
     return request.headers.get("Authorization", "") == f"Bearer {expected}"
+
+
+STORE_NAME = re.compile(r"^(audio/)?[a-z0-9_.-]+\.(json|mp3)$")
+
+
+@app.route("/api/store/<path:name>", methods=["GET", "PUT", "DELETE"])
+def api_store(name: str):
+    """Read, write or delete a stored file for the Mac mini, which has
+    CRON_SECRET but not the Redis credentials. Always needs the secret."""
+    expected = os.environ.get("CRON_SECRET", "")
+    given = request.headers.get("Authorization", "")
+    if not expected or not hmac.compare_digest(given, f"Bearer {expected}"):
+        return jsonify({"ok": False, "error": "unauthorized"}), 401
+    if not STORE_NAME.match(name) or ".." in name:
+        abort(404)
+    if request.method == "PUT":
+        storage.write_bytes(name, request.get_data())
+        return jsonify({"ok": True})
+    if request.method == "DELETE":
+        storage.delete(name)
+        return jsonify({"ok": True})
+    data = storage.read_bytes(name)
+    if data is None:
+        abort(404)
+    response = Response(data, mimetype="application/octet-stream")
+    response.headers["Cache-Control"] = "no-store"
+    return response
 
 
 def _run_steps(steps: list[tuple[str, callable]]) -> dict:

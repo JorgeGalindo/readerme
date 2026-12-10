@@ -18,7 +18,7 @@ A tab that does not fit is skipped and logged; nothing else changes.
     .venv/bin/python audio_ai.py --dry-run  # scripts + cost estimate, no audio
     .venv/bin/python audio_ai.py --force    # redo tabs already voiced
 
-Needs KV_REST_API_URL/TOKEN in .env.local and the ElevenLabs key in
+Needs CRON_SECRET in .env.local and the ElevenLabs key in
 ELEVENLABS_API_KEY or the Keychain (service «elevenlabs-api-key»).
 """
 
@@ -254,7 +254,7 @@ def main() -> int:
 
     load_dotenv(ROOT / ".env.local")
     if not storage.remote_enabled():
-        print("KV_REST_API_URL/TOKEN missing: run `vercel env pull --environment=production .env.local`",
+        print("CRON_SECRET missing: run `vercel env pull --environment=production .env.local`",
               file=sys.stderr)
         return 2
 

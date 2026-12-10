@@ -9,7 +9,7 @@ briefing, and writes spain.json back with both.
     .venv/bin/python spain_ai.py          # skip if today's file already has it
     .venv/bin/python spain_ai.py --force  # redo it anyway
 
-Needs KV_REST_API_URL/TOKEN in .env.local (`vercel env pull --environment=production .env.local`).
+Needs CRON_SECRET in .env.local (`vercel env pull --environment=production .env.local`).
 """
 
 import argparse
@@ -151,7 +151,7 @@ def main() -> int:
     # the production Redis credentials. storage reads the variable at call time.
     load_dotenv(ROOT / ".env.local")
     if not storage.remote_enabled():
-        print("KV_REST_API_URL/TOKEN missing: run `vercel env pull --environment=production .env.local`",
+        print("CRON_SECRET missing: run `vercel env pull --environment=production .env.local`",
               file=sys.stderr)
         return 2
 

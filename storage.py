@@ -10,9 +10,13 @@ Public API:
     remote_enabled() -> bool
 
 Backend selection:
-    If KV_REST_API_URL and KV_REST_API_TOKEN are set → Upstash Redis (REST),
+    If KV_REST_API_URL (an https URL) and KV_REST_API_TOKEN are set → Upstash Redis (REST),
     the same database that holds the read ledger (read_store.py). Each file
     is one string key `readerme:file:<name>`, base64 so mp3s fit too.
+    Else, if CRON_SECRET is set → the site's own /api/store/<name>, which
+    reads and writes that Redis for the caller. This is how the Mac mini works:
+    Vercel will not hand out the Redis credentials (they are "sensitive"),
+    but `vercel env pull` does bring CRON_SECRET. READERME_URL picks the site.
     Otherwise → local data/ directory next to this file.
 
 Until December 2026 the files lived in Vercel Blob. The Hobby plan suspended
@@ -70,8 +74,28 @@ def _kv_token() -> str | None:
     return os.environ.get("KV_REST_API_TOKEN") or os.environ.get("UPSTASH_REDIS_REST_TOKEN")
 
 
+def _kv_enabled() -> bool:
+    return bool((_kv_url() or "").startswith("https://") and _kv_token())
+
+
+def _site_secret() -> str | None:
+    return os.environ.get("CRON_SECRET") or None
+
+
+def _site_url() -> str:
+    return os.environ.get("READERME_URL", "https://readerme.vercel.app").rstrip("/")
+
+
 def remote_enabled() -> bool:
-    return bool(_kv_url() and _kv_token())
+    return _kv_enabled() or bool(_site_secret())
+
+
+def _site(method: str, name: str, data: bytes | None = None) -> httpx.Response:
+    r = httpx.request(method, f"{_site_url()}/api/store/{name}", content=data, timeout=60,
+                      headers={"authorization": f"Bearer {_site_secret()}"})
+    if r.status_code != 404:
+        r.raise_for_status()
+    return r
 
 
 def _kv(command: list) -> Any:
@@ -92,18 +116,24 @@ def _key(name: str) -> str:
 
 def read_bytes(name: str) -> bytes | None:
     """Read raw bytes. Tries Redis first if enabled, then falls back to local."""
-    if remote_enabled():
+    if _kv_enabled():
         value = _kv(["GET", _key(name)])
         if value is not None:
             return base64.b64decode(value)
+    elif _site_secret():
+        r = _site("GET", name)
+        if r.status_code == 200:
+            return r.content
     return _local_read_bytes(name)
 
 
 def write_bytes(name: str, data: bytes, content_type: str = "application/octet-stream") -> None:
     """Write raw bytes. Goes to Redis if enabled, else local. content_type is kept
     for callers; the server sets the type when it serves a file."""
-    if remote_enabled():
+    if _kv_enabled():
         _kv(["SET", _key(name), base64.b64encode(data).decode("ascii")])
+    elif _site_secret():
+        _site("PUT", name, data)
     else:
         _local_write_bytes(name, data)
 
@@ -126,14 +156,19 @@ def write_json(name: str, obj: Any) -> None:
 
 
 def exists(name: str) -> bool:
-    if remote_enabled() and _kv(["EXISTS", _key(name)]):
+    if _kv_enabled() and _kv(["EXISTS", _key(name)]):
+        return True
+    if not _kv_enabled() and _site_secret() and _site("GET", name).status_code == 200:
         return True
     return _local_exists(name)
 
 
 def delete(name: str) -> None:
     """Remove a file. Missing is fine."""
-    if remote_enabled():
+    if _kv_enabled():
         _kv(["DEL", _key(name)])
+        return
+    if _site_secret():
+        _site("DELETE", name)
         return
     _local_path(name).unlink(missing_ok=True)

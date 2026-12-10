@@ -103,7 +103,7 @@ Instalación en el mini:
 ```bash
 cd ~/repos/readerme
 python3 -m venv .venv && .venv/bin/pip install -r requirements.txt
-vercel env pull --environment=production .env.local   # trae KV_REST_API_URL/TOKEN
+vercel env pull --environment=production .env.local   # trae CRON_SECRET: el mini lee y escribe por /api/store
 cp ops/com.jorge.readerme-ia.plist ~/Library/LaunchAgents/
 launchctl bootstrap gui/$(id -u) ~/Library/LaunchAgents/com.jorge.readerme-ia.plist
 .venv/bin/python spain_ai.py          # prueba a mano
@@ -216,6 +216,7 @@ readerme/
 | `/thinktanks` | GET | Thinktanks |
 | `/papers` | GET | Papers |
 | `/audio/<nombre>` | GET | mp3 del resumen de una pestaña (admite rangos) |
+| `/api/store/<nombre>` | GET/PUT/DELETE | Ficheros para el mini, con `CRON_SECRET` (Vercel no deja bajar las claves de Redis) |
 | `/api/read` | POST | Marcar URL como leída (KV ledger) |
 | `/api/read/clear` | POST | Vaciar ledger |
 | `/api/nightly/curate` | GET | Cron nocturno — fetch + curate |
