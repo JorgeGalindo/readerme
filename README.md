@@ -116,10 +116,10 @@ launchctl bootstrap gui/$(id -u) ~/Library/LaunchAgents/com.jorge.readerme-ia.pl
 Gasto, comprobado contra el plan de ElevenLabs en cada pasada (`/v1/user/subscription`):
 - readerme gasta como mucho `READERME_AUDIO_CAP` créditos por periodo de facturación (40.000 por defecto; la cuenta va en `audio_ledger.json`);
 - nunca deja la cuenta por debajo de `READERME_AUDIO_RESERVE` (40 % del plan), para que los explainers tengan su parte;
-- Flash cuesta medio crédito por carácter: unos 550 créditos por pestaña y día.
-Si una pestaña no cabe, se queda sin audio y lo dice el log.
+- el gasto se apunta con la cabecera `character-cost` de cada audio: la primera pasada (10-dic-2026) costó unos 240 créditos por pestaña, menos de 1.000 al día con las cuatro.
+Si una pestaña no cabe, se queda sin audio y lo dice el log. La clave actual no tiene el permiso `user_read`: sin él no se ve el plan, el periodo es el mes natural y solo cuenta el tope. Tampoco tiene `voices_read`, así que la voz es la de reserva (George, multilingüe) salvo que se fije `READERME_VOICE_ID`.
 
-La voz es una del catálogo marcada como española, nunca una clonada; `READERME_VOICE_ID` fija otra. La clave sale de `ELEVENLABS_API_KEY` o del Llavero (servicio `elevenlabs-api-key`).
+Con `voices_read`, la voz es una del catálogo marcada como española, nunca una clonada; `READERME_VOICE_ID` fija otra. La clave sale de `ELEVENLABS_API_KEY` o del Llavero (servicio `elevenlabs-api-key`).
 
 ```bash
 .venv/bin/python audio_ai.py --dry-run   # guiones y coste estimado, sin audio

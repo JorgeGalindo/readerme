@@ -8,9 +8,12 @@ a player only when the audio is from today.
 
 Spending guard, checked against the ElevenLabs plan on every run:
   - readerme spends at most READERME_AUDIO_CAP credits per billing period
-    (default 40 000; the ledger lives in Redis, audio_ledger.json);
+    (default 40 000; the ledger lives in Redis, audio_ledger.json, and counts
+    ElevenLabs' own character-cost header);
   - it never takes the account below READERME_AUDIO_RESERVE (default 40 %) of
-    the plan's credits, so the explainers keep their share;
+    the plan's credits, so the explainers keep their share. This needs the
+    key's `user_read` permission; without it the period is the calendar
+    month and only the cap applies;
   - Flash v2.5 costs half a credit per character.
 A tab that does not fit is skipped and logged; nothing else changes.
 
@@ -137,7 +140,10 @@ def ask_claude(prompt: str) -> dict:
     cmd = [CLAUDE, "-p", "--model", MODEL, "--output-format", "json",
            "--json-schema", json.dumps(SCHEMA), "--tools", "", "--strict-mcp-config",
            "--no-session-persistence"]
-    run = subprocess.run(cmd, input=prompt, capture_output=True, text=True, timeout=900, cwd=ROOT)
+    # Never the paid API: an ANTHROPIC_API_KEY (e.g. from `vercel env pull`) would
+    # take precedence over the subscription login.
+    env = {k: v for k, v in os.environ.items() if k != "ANTHROPIC_API_KEY"}
+    run = subprocess.run(cmd, input=prompt, capture_output=True, text=True, timeout=900, cwd=ROOT, env=env)
     if run.returncode:
         raise RuntimeError(f"claude -p failed ({run.returncode}): {run.stderr[-500:] or run.stdout[-500:]}")
     reply = json.loads(run.stdout)
@@ -171,8 +177,15 @@ def eleven(method: str, path: str, key: str, **kw) -> httpx.Response:
     return r
 
 
-def subscription(key: str) -> dict:
-    d = eleven("GET", "/v1/user/subscription", key).json()
+def subscription(key: str) -> dict | None:
+    """The plan's usage, or None when the key lacks the `user_read` permission
+    (then only the monthly cap applies)."""
+    r = httpx.get(ELEVEN_API + "/v1/user/subscription", headers={"xi-api-key": key}, timeout=60)
+    if r.status_code in (401, 403) and "missing_permissions" in r.text:
+        return None
+    if r.status_code >= 400:
+        raise RuntimeError(f"ElevenLabs /v1/user/subscription → {r.status_code}: {r.text[:300]}")
+    d = r.json()
     return {"tier": d.get("tier"), "used": int(d.get("character_count") or 0),
             "limit": int(d.get("character_limit") or 0),
             "reset": int(d.get("next_character_count_reset_unix") or 0)}
@@ -182,7 +195,10 @@ def pick_voice(key: str) -> str:
     """READERME_VOICE_ID, else a premade or library voice labelled Spanish. Never a clone."""
     if os.environ.get("READERME_VOICE_ID"):
         return os.environ["READERME_VOICE_ID"]
-    voices = eleven("GET", "/v1/voices", key).json().get("voices", [])
+    try:
+        voices = eleven("GET", "/v1/voices", key).json().get("voices", [])
+    except RuntimeError:  # key without voices_read
+        return FALLBACK_VOICE
     for v in voices:
         if v.get("category") in ("cloned", "professional"):
             continue
@@ -192,21 +208,33 @@ def pick_voice(key: str) -> str:
     return FALLBACK_VOICE
 
 
-def tts(text: str, voice: str, key: str) -> bytes:
+def tts(text: str, voice: str, key: str) -> tuple[bytes, float]:
+    """The mp3 and what it cost, from ElevenLabs' character-cost header when sent."""
     body = {"text": text, "model_id": TTS_MODEL, "language_code": "es",
             "voice_settings": {"stability": 0.5, "similarity_boost": 0.75, "speed": 1.05}}
     r = eleven("POST", f"/v1/text-to-speech/{voice}", key,
                params={"output_format": "mp3_22050_32"}, json=body)
     if not r.content:
         raise RuntimeError("ElevenLabs returned no audio")
-    return r.content
+    try:
+        cost = float(r.headers["character-cost"])
+    except (KeyError, ValueError):
+        cost = len(text) * CREDITS_PER_CHAR
+    return r.content, cost
 
 
-def plan_budget(scripts: dict[str, str], sub: dict, ledger: dict) -> tuple[list[str], list[str]]:
-    """Which tabs fit under the cap and the reserve, in priority order."""
-    spent = ledger.get("credits", 0) if ledger.get("reset") == sub["reset"] else 0
-    remaining = sub["limit"] - sub["used"]
-    floor = sub["limit"] * RESERVE
+def period(sub: dict | None, now: datetime) -> str:
+    """Billing period the ledger counts in: the plan's reset, or the calendar month."""
+    return str(sub["reset"]) if sub else f"{now:%Y-%m}"
+
+
+def plan_budget(scripts: dict[str, str], sub: dict | None, ledger: dict,
+                now: datetime | None = None) -> tuple[list[str], list[str]]:
+    """Which tabs fit under the cap and, if the plan is visible, the reserve."""
+    now = now or datetime.now(timezone.utc)
+    spent = ledger.get("credits", 0) if ledger.get("period") == period(sub, now) else 0
+    remaining = (sub["limit"] - sub["used"]) if sub else float("inf")
+    floor = sub["limit"] * RESERVE if sub else 0
     chosen, skipped = [], []
     for s in SECTIONS:
         if not scripts.get(s):
@@ -280,11 +308,12 @@ def main() -> int:
     key = eleven_key()
     sub = subscription(key)
     ledger = storage.read_json("audio_ledger.json") or {}
-    if ledger.get("reset") != sub["reset"]:
-        ledger = {"reset": sub["reset"], "credits": 0}
-    chosen, skipped = plan_budget(scripts, sub, ledger)
-    print(f"Plan {sub['tier']}: {sub['used']}/{sub['limit']} créditos usados; readerme lleva "
-          f"{ledger['credits']:.0f}/{CAP} este periodo")
+    if ledger.get("period") != period(sub, now):
+        ledger = {"period": period(sub, now), "credits": 0}
+    chosen, skipped = plan_budget(scripts, sub, ledger, now)
+    plan = (f"Plan {sub['tier']}: {sub['used']}/{sub['limit']} créditos usados" if sub
+            else "Plan no visible (la clave no tiene user_read): solo cuenta el tope")
+    print(f"{plan}; readerme lleva {ledger['credits']:.0f}/{CAP} este periodo")
     if skipped:
         print(f"Sin audio por presupuesto: {', '.join(skipped)}", file=sys.stderr)
     if not chosen:
@@ -294,17 +323,18 @@ def main() -> int:
     old_names = []
     for s in chosen:
         name = f"audio/{s}-{now:%Y%m%d-%H%M}.mp3"
-        storage.write_bytes(name, tts(scripts[s], voice, key), content_type="audio/mpeg")
+        mp3, cost = tts(scripts[s], voice, key)
+        storage.write_bytes(name, mp3, content_type="audio/mpeg")
         if audio.get(s, {}).get("name"):
             old_names.append(audio[s]["name"])
         covered = (urls.get(s, []) + list(audio.get(s, {}).get("covered") or []))[:500]
         audio[s] = {"name": name, "text": scripts[s],
                     "at": now.isoformat(), "for": stamps.get(s, ""), "covered": covered,
                     "chars": len(scripts[s]), "voice": voice, "model": TTS_MODEL}
-        ledger["credits"] += len(scripts[s]) * CREDITS_PER_CHAR
+        ledger["credits"] += cost
         storage.write_json("audio.json", audio)
         storage.write_json("audio_ledger.json", ledger)
-        print(f"  {s}: {len(scripts[s])} caracteres")
+        print(f"  {s}: {len(scripts[s])} caracteres, {cost:.0f} créditos")
 
     for name in old_names:
         try:
@@ -312,8 +342,9 @@ def main() -> int:
         except Exception as exc:  # an old mp3 left behind is harmless
             print(f"could not delete {name}: {exc}", file=sys.stderr)
 
-    after = subscription(key)
-    print(f"Plan tras la pasada: {after['used']}/{after['limit']} (+{after['used'] - sub['used']})")
+    after = subscription(key) if sub else None
+    if after:
+        print(f"Plan tras la pasada: {after['used']}/{after['limit']} (+{after['used'] - sub['used']})")
     return 0
 
 

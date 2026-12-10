@@ -107,7 +107,10 @@ def ask_claude(prompt: str) -> dict:
     cmd = [CLAUDE, "-p", "--model", MODEL, "--output-format", "json",
            "--json-schema", json.dumps(SCHEMA), "--tools", "", "--strict-mcp-config",
            "--no-session-persistence"]
-    run = subprocess.run(cmd, input=prompt, capture_output=True, text=True, timeout=900, cwd=ROOT)
+    # Never the paid API: an ANTHROPIC_API_KEY (e.g. from `vercel env pull`) would
+    # take precedence over the subscription login.
+    env = {k: v for k, v in os.environ.items() if k != "ANTHROPIC_API_KEY"}
+    run = subprocess.run(cmd, input=prompt, capture_output=True, text=True, timeout=900, cwd=ROOT, env=env)
     if run.returncode:
         raise RuntimeError(f"claude -p failed ({run.returncode}): {run.stderr[-500:] or run.stdout[-500:]}")
     reply = json.loads(run.stdout)

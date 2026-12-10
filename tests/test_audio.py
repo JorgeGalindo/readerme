@@ -36,21 +36,28 @@ class BudgetTests(unittest.TestCase):
 
     def test_all_tabs_fit(self):
         scripts = {s: "a" * 1000 for s in audio_ai.SECTIONS}
-        chosen, skipped = audio_ai.plan_budget(scripts, self.SUB, {"reset": 1, "credits": 0})
+        chosen, skipped = audio_ai.plan_budget(scripts, self.SUB, {"period": "1", "credits": 0})
         self.assertEqual(chosen, list(audio_ai.SECTIONS))
         self.assertEqual(skipped, [])
 
     def test_reserve_protects_the_rest_of_the_plan(self):
         sub = {**self.SUB, "used": 59_000}  # 41 000 left, floor 40 000
         scripts = {"espana": "a" * 1000, "main": "a" * 2000}
-        chosen, skipped = audio_ai.plan_budget(scripts, sub, {"reset": 1, "credits": 0})
+        chosen, skipped = audio_ai.plan_budget(scripts, sub, {"period": "1", "credits": 0})
         self.assertEqual((chosen, skipped), (["espana"], ["main"]))
 
     def test_monthly_cap_and_new_period(self):
         scripts = {"espana": "a" * 1000}
         with patch.object(audio_ai, "CAP", 1000):
-            self.assertEqual(audio_ai.plan_budget(scripts, self.SUB, {"reset": 1, "credits": 900})[0], [])
-            self.assertEqual(audio_ai.plan_budget(scripts, self.SUB, {"reset": 0, "credits": 900})[0], ["espana"])
+            self.assertEqual(audio_ai.plan_budget(scripts, self.SUB, {"period": "1", "credits": 900})[0], [])
+            self.assertEqual(audio_ai.plan_budget(scripts, self.SUB, {"period": "0", "credits": 900})[0], ["espana"])
+
+
+    def test_without_plan_only_the_monthly_cap_counts(self):
+        scripts = {"espana": "a" * 1000, "main": "a" * 1000}
+        with patch.object(audio_ai, "CAP", 800):
+            chosen, skipped = audio_ai.plan_budget(scripts, None, {"period": "2026-12", "credits": 0}, NOW)
+        self.assertEqual((chosen, skipped), (["espana"], ["main"]))
 
 
 class PageTests(unittest.TestCase):
