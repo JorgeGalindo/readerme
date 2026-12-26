@@ -3,6 +3,7 @@ import unittest.mock
 from datetime import datetime, timedelta, timezone
 from unittest.mock import patch
 
+import httpx
 from bs4 import BeautifulSoup
 
 import audio_ai
@@ -58,6 +59,27 @@ class BudgetTests(unittest.TestCase):
         with patch.object(audio_ai, "CAP", 800):
             chosen, skipped = audio_ai.plan_budget(scripts, None, {"period": "2026-12", "credits": 0}, NOW)
         self.assertEqual((chosen, skipped), (["espana"], ["main"]))
+
+
+class SpanishVoiceTests(unittest.TestCase):
+    def pick(self, *answers):
+        """spanish_voice() when ElevenLabs gives these answers, one per voice asked."""
+        responses = [httpx.Response(code, json={"labels": {"accent": accent}}) for code, accent in answers]
+        with patch.object(audio_ai.httpx, "get", side_effect=responses) as get:
+            return audio_ai.spanish_voice("key"), get.call_count
+
+    def test_first_choice_when_it_is_still_from_spain(self):
+        self.assertEqual(self.pick((200, "peninsular")), (audio_ai.VOICES[0], 1))
+
+    def test_a_voice_swapped_for_a_foreign_one_or_gone_is_skipped(self):
+        self.assertEqual(self.pick((200, "en-british"), (400, None), (200, "peninsular")), (audio_ai.VOICES[2], 3))
+
+    def test_never_reads_with_a_foreign_voice(self):
+        with self.assertRaises(RuntimeError):
+            self.pick(*[(200, "en-british")] * len(audio_ai.VOICES))
+
+    def test_a_key_that_cannot_read_voices_uses_the_first(self):
+        self.assertEqual(self.pick((401, None)), (audio_ai.VOICES[0], 1))
 
 
 class PageTests(unittest.TestCase):

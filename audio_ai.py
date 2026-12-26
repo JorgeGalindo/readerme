@@ -52,11 +52,16 @@ TTS_MODEL = os.environ.get("READERME_TTS_MODEL", "eleven_flash_v2_5")
 CREDITS_PER_CHAR = {"eleven_flash_v2_5": 0.5, "eleven_turbo_v2_5": 0.5}.get(TTS_MODEL, 1.0)
 CAP = int(os.environ.get("READERME_AUDIO_CAP", "30000"))
 RESERVE = float(os.environ.get("READERME_AUDIO_RESERVE", "0.4"))
-# Charlotte (ElevenLabs premade): a low, calm female voice. Chosen on
-# 10-dic-2026 from six premade female voices reading the same Spanish
-# paragraph: lowest median pitch (151 Hz), steady intonation, clean Whisper
-# transcript. READERME_VOICE_ID overrides it.
-VOICE = os.environ.get("READERME_VOICE_ID", "XB0fDUnXU5powFXDhCwa")
+# Voices from Spain, in order of preference, each with the speed that gives it a
+# news pace. The accent comes from the voice: `language_code` only sets the
+# language, and a foreign voice says «c/z» like «s». Chosen on 26-dic-2026 among
+# 86 peninsular female voices of the ElevenLabs library: low, steady, and a clear
+# gap between «c/z» and «s». Inés is the lowest (133 Hz).
+VOICES = (
+    ("b8hczxpWV1VCBo2sB5jd", 1.1),   # Inés
+    ("BXtvkfRgOYGPQKVRgufE", 0.95),  # Maite Jiménez
+    ("GB7fZx4ubHWxbBE05abF", 1.1),   # Marina
+)
 
 # Order = priority when the budget only covers some tabs.
 SECTIONS = ("espana", "main", "thinktanks", "papers")
@@ -196,10 +201,24 @@ def subscription(key: str) -> dict | None:
             "reset": int(d.get("next_character_count_reset_unix") or 0)}
 
 
-def tts(text: str, voice: str, key: str) -> tuple[bytes, float]:
+def spanish_voice(key: str) -> tuple[str, float]:
+    """The first of VOICES that is still a voice from Spain. When ElevenLabs
+    retires a voice its id goes on working with another one behind it: Charlotte
+    became an English «Helen» without notice."""
+    for voice, speed in VOICES:
+        r = httpx.get(f"{ELEVEN_API}/v1/voices/{voice}", headers={"xi-api-key": key}, timeout=60)
+        if r.status_code in (401, 403):  # the key cannot read voices: trust the list
+            return voice, speed
+        if r.status_code == 200 and (r.json().get("labels") or {}).get("accent") == "peninsular":
+            return voice, speed
+        print(f"Voice {voice} is not available as a voice from Spain ({r.status_code})", file=sys.stderr)
+    raise RuntimeError("no voice from Spain left in VOICES: choose another in the ElevenLabs library")
+
+
+def tts(text: str, voice: str, speed: float, key: str) -> tuple[bytes, float]:
     """The mp3 and what it cost, from ElevenLabs' character-cost header when sent."""
     body = {"text": text, "model_id": TTS_MODEL, "language_code": "es",
-            "voice_settings": {"stability": 0.65, "similarity_boost": 0.75, "speed": 0.95}}
+            "voice_settings": {"stability": 0.65, "similarity_boost": 0.75, "speed": speed}}
     r = eleven("POST", f"/v1/text-to-speech/{voice}", key,
                params={"output_format": "mp3_22050_32"}, json=body)
     if not r.content:
@@ -311,11 +330,11 @@ def main() -> int:
     if not chosen:
         return 0
 
-    voice = VOICE
+    voice, speed = spanish_voice(key)
     old_names = []
     for s in chosen:
         name = f"audio/{s}-{now:%Y%m%d-%H%M}.mp3"
-        mp3, cost = tts(scripts[s], voice, key)
+        mp3, cost = tts(scripts[s], voice, speed, key)
         storage.write_bytes(name, mp3, content_type="audio/mpeg")
         if audio.get(s, {}).get("name"):
             old_names.append(audio[s]["name"])
