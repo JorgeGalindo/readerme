@@ -15,7 +15,7 @@ Vercel, 02:00 UTC (/api/nightly/curate, sin modelos)
                             ├► papers.py ─► papers.json ─────────────► /papers
                             └► ia.py ─► ia.json ─────────────────────► /ia
   spain.py (RSS medios + prensa internacional) ─► spain.json ────────► /espana
-  markets.py (Polymarket Gamma + CLOB) ─► markets_main.json / markets.json
+  markets.py (Polymarket Gamma + Data API) ─► markets_main.json / markets.json
 
 Mac mini, 07:00 y 09:30 (launchd com.jorge.readerme-ia)
   spain_ai.py: spain.json + markets.json ─► claude -p ─► spain.json
@@ -92,7 +92,7 @@ Las funciones corren en París (`cdg1`, en `vercel.json`): más cerca de los per
 
 `data/feeds.json` tiene una línea por fuente. `feed_type` dice cómo se lee: sin él, RSS o Atom; `cards`, una página de listado con una tarjeta por publicación (`path` es el trozo de URL que comparten); `google_news`, el RSS público de Google News limitado a un sitio, para los que rechazan a los servidores; `anthropic` y `scrape_epc`, sus casos propios.
 
-Cada pasada nocturna guarda en `sources.json` qué ha dado cada fuente, «12 items» o «error: …». Hace falta porque hay sitios que responden a un portátil y rechazan a Vercel, y una fuente que falla allí no se nota en la web. Para verlo:
+Cada pasada nocturna guarda en `sources.json` qué ha dado cada fuente, también Polymarket: «12 items» o «error: …». Hace falta porque hay sitios que responden a un portátil y rechazan a Vercel, y una fuente que falla allí no se nota en la web. Para verlo:
 
 ```bash
 curl -H "Authorization: Bearer $CRON_SECRET" https://readerme.vercel.app/api/store/sources.json
@@ -107,7 +107,7 @@ Hasta noviembre de 2026 los mercados eran una lista fija de *token ids*. Se reso
 - dentro de un evento solo cuentan los mercados vivos: fuera los marcadores («Person H»), los cerrados y los que vencen en menos de un día, y en los de varias opciones las que no llegan al 1 %;
 - cada tarjeta enseña hasta tres opciones, de más a menos probable. Las escaleras de fechas («Sánchez out by…?») son acumuladas y van en orden de calendario.
 
-El histórico de 30 días sale del CLOB, de uno en uno con reintentos y una segunda pasada: en paralelo el CLOB corta conexiones. Si una noche no llega ningún evento, se conserva el fichero anterior.
+El histórico de 30 días sale de la API de datos de Polymarket (`/v2/prices-history`), de uno en uno. Hasta diciembre de 2026 salía del CLOB, que retiró esa ruta el día 11: los gráficos desaparecieron sin aviso y los reintentos se llevaban casi cuatro de los cinco minutos de la nightly. Por eso ahora un rechazo definitivo no se reintenta, cada lista tiene 30 segundos como mucho para los históricos (`HISTORY_BUDGET`) y lo que falte queda en `sources.json`. Si una noche no llega ningún evento, se conserva el fichero anterior.
 
 ## IA en el mini
 
@@ -251,4 +251,4 @@ Estas pruebas simulan fallos de persistencia, cola de lecturas, reintentos, borr
 
 ## Stack
 
-Python 3.13 · Flask en Vercel Functions (cdg1) · Upstash Redis (artefactos y read ledger) · Vercel Cron · `claude -p` en el Mac mini (radar, briefing y guiones) · ElevenLabs Flash v2.5 · Chart.js · Polymarket Gamma + CLOB · httpx + BeautifulSoup + lxml.
+Python 3.13 · Flask en Vercel Functions (cdg1) · Upstash Redis (artefactos y read ledger) · Vercel Cron · `claude -p` en el Mac mini (radar, briefing y guiones) · ElevenLabs Flash v2.5 · Chart.js · Polymarket Gamma + Data API · httpx + BeautifulSoup + lxml.

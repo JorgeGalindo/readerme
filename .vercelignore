@@ -12,7 +12,6 @@ data/thinktanks.json
 data/papers.json
 data/markets.json
 data/markets_main.json
-data/polls.json
 data/rss_state.json
 data/seen_intl.json
 data/read.json

@@ -13,12 +13,13 @@ Rules, in order:
 - inside an event, only live markets count: placeholders («Person H»), closed
   or already-expired dates are dropped, and so are outcomes under 1 %;
 - each event shows up to three outcomes, most likely first, with 30 days of
-  daily prices from the CLOB price history. Date ladders («ceasefire holds
-  through…?», «Sánchez out by…?») are cumulative, so they keep calendar order
-  and show the three nearest dates.
+  daily prices from the Data API. Date ladders («ceasefire holds through…?»,
+  «Sánchez out by…?») are cumulative, so they keep calendar order and show the
+  three nearest dates.
 
-The CLOB resets connections under parallel load, so histories are fetched one
-after another on a single keep-alive client, with retries (~5 s per 25).
+Histories are fetched one after another on a single keep-alive client. Resets,
+429 and 5xx are retried; any other refusal is final. What is missing goes to
+sources.json.
 """
 
 from datetime import datetime, timedelta, timezone
@@ -28,13 +29,15 @@ import time
 
 import httpx
 
+import rss
 import storage
 
 MARKETS_FILE_SPAIN = "markets.json"
 MARKETS_FILE_MAIN = "markets_main.json"
 
 GAMMA = "https://gamma-api.polymarket.com/events"
-CLOB_HISTORY = "https://clob.polymarket.com/prices-history"
+# The CLOB's /prices-history has answered 410 Gone since 11 December 2026.
+HISTORY = "https://data-api.polymarket.com/v2/prices-history"
 HEADERS = {"User-Agent": "Mozilla/5.0 (compatible; Readerme/1.0)"}
 
 # (tag slug on Polymarket, label shown in the card, events to show,
@@ -51,6 +54,9 @@ SPAIN_SECTIONS = (
 )
 
 MAX_OUTCOMES = 3
+# Seconds each list may spend on histories: the whole nightly has 300, and the
+# news steps come after the first list.
+HISTORY_BUDGET = 30
 MIN_PRICE = 0.01
 # «Spain General Election: Biscay Winner», «…: Barcelona 2nd Place»
 DISTRICT_RE = re.compile(r":\s.*\b(winner|2nd place|3rd place)\??$", re.I)
@@ -190,30 +196,39 @@ def _fetch_events(client: httpx.Client, tag: str) -> list[dict]:
     return resp.json()
 
 
+def _can_retry(exc: Exception) -> bool:
+    """Network errors, 429 and 5xx may pass; anything else answers the same again."""
+    if isinstance(exc, httpx.HTTPStatusError):
+        return exc.response.status_code == 429 or exc.response.status_code >= 500
+    return isinstance(exc, httpx.HTTPError)
+
+
 def _fetch_history(client: httpx.Client, token_id: str, attempts: int = 3) -> tuple[list[str], list[float]]:
-    """Last 30 days, one point per day."""
+    """Last 30 days («1m» is a month) in 12-hour steps, kept as one point per day."""
     for attempt in range(attempts):
         try:
-            resp = client.get(CLOB_HISTORY, params={"market": token_id, "interval": "1m", "fidelity": 1440})
+            resp = client.get(HISTORY, params={"token_id": token_id, "interval": "1m", "bucket_seconds": 43200})
             resp.raise_for_status()
-            history = resp.json().get("history", [])
+            history = resp.json()["data"] or []
             break
-        except (httpx.HTTPError, ValueError):
-            if attempt == attempts - 1:
+        except (httpx.HTTPError, ValueError, KeyError) as exc:
+            if attempt == attempts - 1 or not _can_retry(exc):
                 raise
             time.sleep(1 + attempt)
     dates, prices = [], []
     for point in history:
-        day = datetime.fromtimestamp(point.get("t", 0), tz=timezone.utc).strftime("%Y-%m-%d")
+        day = datetime.fromtimestamp(point["timestamp"], tz=timezone.utc).strftime("%Y-%m-%d")
+        price = round(float(point["price"]) * 100, 1)
         if dates and dates[-1] == day:
-            prices[-1] = round(float(point.get("p", 0)) * 100, 1)
+            prices[-1] = price
             continue
         dates.append(day)
-        prices.append(round(float(point.get("p", 0)) * 100, 1))
+        prices.append(price)
     return dates, prices
 
 
-def build(sections, client: httpx.Client, now: datetime | None = None) -> dict:
+def build(sections, client: httpx.Client, now: datetime | None = None, source: str = "Polymarket") -> dict:
+    """Events with their histories; what came and what failed is noted in rss.report."""
     now = now or datetime.now(timezone.utc)
     seen: set[str] = set()
     out_sections = []
@@ -222,29 +237,41 @@ def build(sections, client: httpx.Client, now: datetime | None = None) -> dict:
             events = pick_events(_fetch_events(client, tag), limit=limit, min_volume=min_volume,
                                  now=now, seen=seen, exclude=exclude)
         except httpx.HTTPError as exc:
-            print(f"  Polymarket {tag} failed: {exc}")
+            rss.failed(f"{source}, {tag}", exc)
             continue
         for event in events:
             event["section"] = label
         out_sections.extend(events)
 
-    pending = [o for e in out_sections for o in e["outcomes"]]
-    # Resets come in bursts: whatever fails gets a second pass after a pause.
+    outcomes = pending = [o for e in out_sections for o in e["outcomes"]]
+    error = "empty series"
+    stop = time.monotonic() + HISTORY_BUDGET
+    # Resets come in bursts: whatever may work later gets a second pass after a pause.
     for pass_no in (1, 2):
-        failed = []
+        again = []
         for outcome in pending:
+            outcome["dates"], outcome["prices"] = [], []
+            if time.monotonic() > stop:
+                continue
             try:
                 outcome["dates"], outcome["prices"] = _fetch_history(client, outcome["token_id"])
-            except (httpx.HTTPError, ValueError):
-                outcome["dates"], outcome["prices"] = [], []
-                failed.append(outcome)
-        if not failed or pass_no == 2:
+            except (httpx.HTTPError, ValueError, KeyError) as exc:
+                error = exc
+                if _can_retry(exc):
+                    again.append(outcome)
+        if not again or pass_no == 2:
             break
         time.sleep(5)
-        pending = failed
-    if failed:
-        print(f"  {len(failed)} price histories unavailable")
-    for outcome in (o for e in out_sections for o in e["outcomes"]):
+        pending = again
+
+    missing = sum(not o["dates"] for o in outcomes)
+    if not out_sections:
+        rss.failed(source, "no events")
+    elif missing:
+        rss.failed(source, f"{missing} of {len(outcomes)} price histories missing ({error})")
+    else:
+        rss.report[source] = f"{len(out_sections)} events"
+    for outcome in outcomes:
         outcome.pop("token_id")
     return {"generated_at": now.isoformat(), "events": out_sections}
 
@@ -252,7 +279,7 @@ def build(sections, client: httpx.Client, now: datetime | None = None) -> dict:
 def _fetch_and_store(name: str, sections, out_file: str) -> dict:
     print(f"Fetching Polymarket events ({name})…")
     with httpx.Client(headers=HEADERS, timeout=15, follow_redirects=True) as client:
-        data = build(sections, client)
+        data = build(sections, client, source=f"Polymarket ({name})")
     for e in data["events"]:
         lead = e["outcomes"][0]
         print(f"  [{e['section']}] {e['title']}: {lead['label'] or 'Sí'} {lead['price']}%")

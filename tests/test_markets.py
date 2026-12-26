@@ -6,6 +6,7 @@ from datetime import datetime, timedelta, timezone
 import httpx
 
 import markets
+import rss
 
 NOW = datetime(2026, 11, 7, 12, tzinfo=timezone.utc)
 
@@ -102,6 +103,22 @@ class OutcomeTests(unittest.TestCase):
 
 
 class BuildTests(unittest.TestCase):
+    def setUp(self):
+        rss.report.clear()
+
+    def build(self, history, tokens=("ok", "bad")):
+        """One event with an outcome per token; `history` answers for the Data API."""
+        def respond(request):
+            if request.url.host == "gamma-api.polymarket.com":
+                mkts = [market(t.upper(), 0.7 - i / 10, token=t) for i, t in enumerate(tokens)]
+                return httpx.Response(200, json=[event("Event", *mkts)])
+            self.assertEqual(request.url.host, "data-api.polymarket.com")
+            return history(request.url.params["token_id"])
+
+        with httpx.Client(transport=httpx.MockTransport(respond)) as client:
+            [ev] = markets.build((("spain", "España", 3, 0, None),), client, now=NOW, source="Polymarket")["events"]
+        return ev["outcomes"]
+
     def test_history_is_daily_and_failures_leave_empty_series(self):
         day = int(NOW.timestamp())
         calls = {"history": 0}
@@ -112,10 +129,14 @@ class BuildTests(unittest.TestCase):
                 return httpx.Response(200, json=[event(f"Event {tag}", market("A", 0.7, token="ok"),
                                                        market("B", 0.2, token="bad"), eid=tag)])
             calls["history"] += 1
-            if request.url.params["market"] == "bad":
+            self.assertEqual(str(request.url.copy_with(query=None)), "https://data-api.polymarket.com/v2/prices-history")
+            if request.url.params["token_id"] == "bad":
                 return httpx.Response(500)
-            return httpx.Response(200, json={"history": [
-                {"t": day - 86400, "p": 0.6}, {"t": day - 60, "p": 0.65}, {"t": day, "p": 0.7}]})
+            return httpx.Response(200, json={"data": [
+                {"timestamp": day - 86400, "price": 0.6, "resolution_seconds": 43200},
+                {"timestamp": day - 60, "price": 0.65, "resolution_seconds": 43200},
+                {"timestamp": day, "price": 0.7, "resolution_seconds": 0}],
+                "pagination": {"has_more": False, "next_cursor": None, "limit": 10000, "offset": 0}})
 
         with patch.object(markets.time, "sleep"), \
              httpx.Client(transport=httpx.MockTransport(respond)) as client:
@@ -130,6 +151,38 @@ class BuildTests(unittest.TestCase):
         self.assertNotIn("token_id", good)
         # one ok; the failing one gets three attempts, a pause, and three more
         self.assertEqual(calls["history"], 1 + 3 + 3)
+        self.assertIn("1 of 2 price histories missing", rss.report["Polymarket"])
+
+    def test_a_retired_address_is_asked_once_and_noted(self):
+        asked = []
+        with patch.object(markets.time, "sleep") as pause:
+            rows = self.build(lambda token: asked.append(token) or httpx.Response(410))
+        self.assertEqual(asked, ["ok", "bad"])
+        pause.assert_not_called()
+        self.assertEqual([o["dates"] for o in rows], [[], []])
+        self.assertIn("410 Gone", rss.report["Polymarket"])
+
+    def test_a_market_without_history_is_not_an_exception(self):
+        rows = self.build(lambda token: httpx.Response(200, json={"data": None, "pagination": {}}))
+        self.assertEqual([o["dates"] for o in rows], [[], []])
+        self.assertEqual(rss.report["Polymarket"], "error: 2 of 2 price histories missing (empty series)")
+
+    def test_a_hanging_server_cannot_eat_the_nightly(self):
+        asked, clock = [], iter(range(0, 10_000, 20))
+
+        def hang(token):
+            asked.append(token)
+            raise httpx.ReadTimeout("timed out")
+
+        with patch.object(markets.time, "sleep"), patch.object(markets.time, "monotonic", lambda: next(clock)):
+            self.build(hang, tokens=("a", "b", "c"))
+        self.assertEqual(set(asked), {"a"})
+        self.assertIn("3 of 3 price histories missing", rss.report["Polymarket"])
+
+    def test_a_good_night_reports_the_events(self):
+        self.build(lambda token: httpx.Response(200, json={"data": [
+            {"timestamp": int(NOW.timestamp()), "price": 0.5, "resolution_seconds": 0}]}))
+        self.assertEqual(rss.report["Polymarket"], "1 events")
 
     def test_load_ignores_the_old_hand_picked_format(self):
         old = {"starmer_dec": {"title": "Starmer", "current": 0, "dates": [], "prices": []}}
