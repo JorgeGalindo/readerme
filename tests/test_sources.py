@@ -38,7 +38,7 @@ class CardsTests(SourceTestCase):
         with patch.object(rss, "_get", return_value=Page(html)):
             return rss._fetch_cards("https://example.org/list", "Sitio", path)
 
-    def test_details_next_to_the_link(self):
+    def test_reads_the_card_around_the_heading_link(self):
         [card] = self.cards("""<div><a href="/blog/uno"><h3>Informe uno</h3></a>
             <p>Cyber &amp; Autonomous Systems</p><p>Dec 8, 2026</p>
             <p>Una descripción con más de cuarenta caracteres.</p>
@@ -47,14 +47,18 @@ class CardsTests(SourceTestCase):
         self.assertEqual(card["published_date"][:10], "2026-12-08")
         self.assertEqual(card["summary"], "Una descripción con más de cuarenta caracteres.")
 
-    def test_details_inside_the_link_repeated_cards_and_neighbours(self):
-        inside = """<a href="/insights/x/dos"><h5>Dos</h5><p>Paper | 10th December 2026</p></a>"""
-        cards = self.cards(f"""<a href="/insights/x">Tema</a>
-            <div><a href="/insights/x/uno"><h2>Uno</h2></a>{inside}</div>{inside}""", "/insights/")
-        self.assertEqual([c["title"] for c in cards], ["Uno", "Dos"])
-        self.assertEqual(cards[0]["published_date"], "")  # not its neighbour's date
-        self.assertEqual(cards[1]["published_date"][:10], "2026-12-10")
-        self.assertEqual(cards[1]["summary"], "")  # the date line is not a summary
+
+class GoogleNewsTests(SourceTestCase):
+    def test_sorts_and_drops_the_publisher(self):
+        feed = "<rss><channel>" + "".join(
+            f"<item><title>{t} - Tony Blair Institute</title><link>https://news.google.com/{t[0]}</link>"
+            f"<pubDate>{d}</pubDate><description>{t}</description></item>"
+            for t, d in (("Uno - parte 1", "Thu, 08 Oct 2026 07:00:00 GMT"), ("Dos", "Mon, 14 Dec 2026 08:00:00 GMT"))
+        ) + "</channel></rss>"
+        with patch.object(rss, "_get", return_value=Page(feed)):
+            got = rss._fetch_articles({"site_name": "TBI", "rss_url": "https://news.google.com/rss",
+                                       "feed_type": "google_news"})
+        self.assertEqual([(a["title"], a["summary"]) for a in got], [("Dos", ""), ("Uno - parte 1", "")])
 
 
 class AnthropicTests(SourceTestCase):
@@ -105,10 +109,12 @@ class ReportTests(SourceTestCase):
         with patch.object(rss, "_get", side_effect=RuntimeError("403 Forbidden\nmore")):
             self.assertEqual(rss._fetch_one("https://a/rss", "Autor", "last"), ([], "last"))
             self.assertEqual(rss._fetch_articles({"site_name": "Centro", "rss_url": "https://b"}), [])
-        with patch.object(rss, "_get", return_value=Page("<rss/>")):
+        with patch.object(rss, "_get", return_value=Page("<html>Verifica que\neres humano</html>")):
             self.assertEqual(rss._fetch_articles({"site_name": "Vacío", "rss_url": "https://c"}), [])
+            self.assertEqual(rss._fetch_one("https://d/rss", "Muro", None), ([], ""))
         self.assertEqual(rss.report, {"Autor": "error: 403 Forbidden", "Centro": "error: 403 Forbidden",
-                                      "Vacío": "error: empty feed"})
+                                      "Vacío": "error: empty feed",
+                                      "Muro": "error: empty feed, 37 characters: <html>Verifica que eres humano</html>"})
 
     def test_the_nightly_can_run_one_step_and_stores_the_report(self):
         written = {}

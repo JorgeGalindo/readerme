@@ -44,7 +44,7 @@
   {"site_name": "Fedea", "rss_url": "https://fedea.net/feed/", "tag": "thinktank", "subtag": "spain"},
   {"site_name": "Progress Ireland", "rss_url": "https://progressireland.substack.com/feed", "tag": "thinktank", "subtag": "abundance"},
   {"site_name": "Abundance Institute", "rss_url": "https://abundance.institute/articles/feed", "tag": "thinktank", "subtag": "abundance"},
-  {"site_name": "Tony Blair Institute", "rss_url": "https://institute.global/insights", "tag": "thinktank", "subtag": "classic", "feed_type": "cards", "path": "/insights/"},
+  {"site_name": "Tony Blair Institute", "rss_url": "https://news.google.com/rss/search?q=site:institute.global/insights+when:1y&hl=en-GB&gl=GB&ceid=GB:en", "tag": "thinktank", "subtag": "classic", "feed_type": "google_news"},
   {"site_name": "European Policy Centre", "rss_url": "https://www.epc.eu/publications/", "tag": "thinktank", "subtag": "classic", "feed_type": "scrape_epc"},
 
   {"site_name": "NBER – Education", "rss_url": "https://back.nber.org/rss/newed.xml", "tag": "papers"},

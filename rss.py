@@ -193,13 +193,14 @@ def _fetch_one(rss_url: str, site_name: str, last_seen_id: Optional[str]) -> tup
     items (first run for this feed).
     """
     try:
-        articles = _parse_feed(_get(rss_url).text, site_name, rss_url)
+        text = _get(rss_url).text
+        articles = _parse_feed(text, site_name, rss_url)
     except Exception as e:
         failed(site_name, e)
         return [], last_seen_id or ""
 
-    if not articles:
-        failed(site_name, "empty feed")
+    if not articles:  # a block page answers 200 too: keep the start of it
+        failed(site_name, f"empty feed, {len(text)} characters: {' '.join(text[:200].split())}")
         return [], last_seen_id or ""
     report[site_name] = f"{len(articles)} items"
 
@@ -229,6 +230,8 @@ def _fetch_articles(feed: dict) -> list[dict]:
     try:
         if feed_type == "cards":
             articles = _fetch_cards(url, site, feed["path"])
+        elif feed_type == "google_news":
+            articles = _fetch_google_news(url, site)
         elif feed_type == "anthropic":
             articles = _fetch_anthropic(url, site)
         elif feed_type == "scrape_epc":
@@ -281,43 +284,38 @@ def _item(url: str, title: str, site_name: str, feed_url: str,
     }
 
 
-_CARD_DATE = re.compile(r"\b(?:(\d{1,2})(?:st|nd|rd|th)? ([A-Z][a-z]{2})[a-z]*|([A-Z][a-z]{2})[a-z]* (\d{1,2})),? (20\d\d)\b")
-
-
-def _card_date(text: str) -> str:
-    """«10th December 2026» or «Dec 8, 2026» -> ISO 8601."""
-    m = _CARD_DATE.search(text)
-    if not m:
-        return ""
-    try:
-        day = datetime.strptime(f"{m[1] or m[4]} {m[2] or m[3]} {m[5]}", "%d %b %Y")
-    except ValueError:
-        return ""
-    return day.replace(tzinfo=timezone.utc).isoformat()
+_CARD_DATE = re.compile(r"([A-Z][a-z]{2})[a-z]* (\d{1,2}),? (20\d\d)")
 
 
 def _fetch_cards(page_url: str, site_name: str, path: str) -> list[dict]:
     """Listing page with one card per publication: a link under `path` around the
-    heading, with the date and a line of summary inside the link or next to it.
-    The Tony Blair Institute and the AI Security Institute publish no RSS."""
-    headings = ["h2", "h3", "h4", "h5"]
+    heading and, next to it, a tag, the date and a line of summary. For the AI
+    Security Institute, which publishes no RSS."""
     soup = BeautifulSoup(_get(page_url).text, "html.parser")
-    cards: dict[str, dict] = {}
+    out = []
     for link in soup.select(f"a[href*='{path}']"):
-        heading = link.find(headings)
+        heading = link.find(["h2", "h3", "h4"])
         if not heading:
             continue
-        card = link if link.find("p") else link.parent
-        if len(card.find_all(headings)) > 1:  # the parent holds other cards too
-            card = link
-        lines = [p.get_text(" ", strip=True) for p in card.find_all("p")]
-        summary = max(lines, key=len, default="")
-        url = urljoin(page_url, link["href"])
-        cards.setdefault(url, _item(
-            url, heading.get_text(" ", strip=True), site_name, page_url,
-            summary=summary[:400] if len(summary) >= 40 else "",  # shorter: a tag or the date
-            date=_card_date(" ".join(lines))))
-    return list(cards.values())
+        lines = [p.get_text(" ", strip=True) for p in link.parent.find_all("p")]
+        day = next((m for m in map(_CARD_DATE.fullmatch, lines) if m), None)
+        out.append(_item(
+            urljoin(page_url, link["href"]), heading.get_text(" ", strip=True), site_name, page_url,
+            summary=max(lines, key=len, default="")[:400],
+            date=datetime.strptime(" ".join(day.groups()), "%b %d %Y").replace(tzinfo=timezone.utc).isoformat()
+            if day else ""))
+    return out
+
+
+def _fetch_google_news(rss_url: str, site_name: str) -> list[dict]:
+    """One site through Google News' public RSS, for those that turn servers away
+    (the Tony Blair Institute answers 429 to Vercel). It comes unsorted, with the
+    publisher after the title and no real summary."""
+    articles = _parse_feed(_get(rss_url).text, site_name, rss_url)
+    for a in articles:
+        a["title"] = a["title"].rsplit(" - ", 1)[0]
+        a["summary"] = ""
+    return sorted(articles, key=lambda a: a["published_date"], reverse=True)
 
 
 ANTHROPIC_PAGES = ("news", "research", "institute", "engineering")

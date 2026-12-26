@@ -75,7 +75,7 @@ Las funciones corren en París (`cdg1`, en `vercel.json`): más cerca de los per
 
 ### Thinktanks (`/thinktanks`)
 - 3 subsecciones:
-  - **Classic**: Tony Blair Institute (página de publicaciones, tipo `cards`), European Policy Centre (HTML scraper).
+  - **Classic**: Tony Blair Institute (por Google News, porque su web responde 429 a los servidores), European Policy Centre (HTML scraper).
   - **España**: Elcano, Fedea, BBVA Research (scraper).
   - **Abundance**: Progress Ireland, Abundance Institute. El Center for Growth and Opportunity se quitó en diciembre de 2026: no publica desde abril de 2025.
 
@@ -86,11 +86,11 @@ Las funciones corren en París (`cdg1`, en `vercel.json`): más cerca de los per
 - Lo que publican los laboratorios y quienes los miden o evalúan, una sección por fuente en el orden de `feeds.json` y las 15 últimas de cada una: OpenAI, Anthropic, METR, Epoch AI, AI Security Institute (Reino Unido) y Google DeepMind.
 - **OpenAI**: su RSS sin los casos de clientes ni los cursos (`"exclude": ["/business/", "/policies/"]`), que en diciembre de 2026 eran un tercio de lo que publica.
 - **Anthropic** no tiene RSS. `rss.py` lee el JSON que traen sus páginas de noticias, investigación, Institute e ingeniería (`feed_type: anthropic`); ahí salen también los informes del Economic Index.
-- **AI Security Institute** tampoco: se lee su blog con el mismo tipo `cards` que el Tony Blair Institute.
+- **AI Security Institute** tampoco: se lee la página de su blog (`feed_type: cards`).
 
 ## Fuentes
 
-`data/feeds.json` tiene una línea por fuente. `feed_type` dice cómo se lee: sin él, RSS o Atom; `cards`, una página de listado con una tarjeta por publicación (`path` es el trozo de URL que comparten); `anthropic` y `scrape_epc`, sus casos propios.
+`data/feeds.json` tiene una línea por fuente. `feed_type` dice cómo se lee: sin él, RSS o Atom; `cards`, una página de listado con una tarjeta por publicación (`path` es el trozo de URL que comparten); `google_news`, el RSS público de Google News limitado a un sitio, para los que rechazan a los servidores; `anthropic` y `scrape_epc`, sus casos propios.
 
 Cada pasada nocturna guarda en `sources.json` qué ha dado cada fuente, «12 items» o «error: …». Hace falta porque hay sitios que responden a un portátil y rechazan a Vercel, y una fuente que falla allí no se nota en la web. Para verlo:
 
