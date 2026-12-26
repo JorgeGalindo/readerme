@@ -13,7 +13,7 @@ from dataclasses import dataclass
 from datetime import datetime, timezone
 from email.utils import parsedate_to_datetime
 from typing import Optional
-from urllib.parse import urljoin
+from urllib.parse import urljoin, urlsplit
 
 import httpx
 from bs4 import BeautifulSoup
@@ -41,8 +41,15 @@ def failed(site: str, why) -> None:
     report[site] = f"error: {reason}"
 
 
+# El Confidencial answers a request from Vercel that claims to be Chrome with a
+# block page, and serves the feed to one that says it is Readerme (as portadas.py).
+OWN_NAME_HOSTS = {"rss.elconfidencial.com"}
+OWN_UA = "Mozilla/5.0 (compatible; Readerme/1.0)"
+
+
 def _get(url: str) -> httpx.Response:
-    r = httpx.get(url, headers=HTTP_HEADERS, timeout=20, follow_redirects=True)
+    headers = {"User-Agent": OWN_UA} if urlsplit(url).hostname in OWN_NAME_HOSTS else HTTP_HEADERS
+    r = httpx.get(url, headers=headers, timeout=20, follow_redirects=True)
     r.raise_for_status()
     return r
 
