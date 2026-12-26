@@ -37,6 +37,10 @@ def run_nightly():
     pp = curate_papers()
     print(f"  Papers: {len(pp.get('articles', []))} publications")
 
+    print("\n6. IA…")
+    from ia import curate_ia
+    curate_ia()
+
 
 if __name__ == "__main__":
     run_nightly()

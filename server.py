@@ -18,6 +18,7 @@ from flask import Flask, render_template, request, jsonify, send_file, abort, Re
 
 import markets
 import read_store
+import rss
 import storage
 import portadas
 
@@ -133,7 +134,6 @@ def index():
 @app.route("/espana")
 def espana():
     spain_data = storage.read_json("spain.json") or {}
-    polls_data = storage.read_json("polls.json") or {}
 
     # The briefing only counts if it was written for today's candidates.
     fresh_ai = spain_data.get("radar_source") == "claude" and \
@@ -147,7 +147,6 @@ def espana():
         radar_source="claude" if fresh_ai else "rss",
         briefing=[p.strip() for p in briefing.split("\n\n") if p.strip()],
         briefing_at=_stamp(spain_data.get("ai_at", "")) if fresh_ai else "",
-        polls=polls_data,
         markets=markets.load("markets.json"),
         generated_at=_stamp(spain_data.get("generated_at", "")),
         audio=audio_for("espana"),
@@ -205,6 +204,20 @@ def papers():
     return render_template("papers.html", by_source=by_source,
                            generated_at=generated_at, has_items=bool(data.get("articles")),
                            audio=audio_for("papers"))
+
+
+@app.route("/ia")
+def ia():
+    data = storage.read_json("ia.json") or {}
+
+    # Group by source, in the order of feeds.json.
+    by_source: dict[str, list] = {}
+    for a in read_store.filter_unread(data.get("articles", [])):
+        by_source.setdefault(a["source"], []).append(a)
+
+    return render_template("ia.html", by_source=by_source,
+                           generated_at=_stamp(data.get("generated_at", "")),
+                           has_items=bool(data.get("articles")))
 
 
 @app.route("/api/read", methods=["POST"])
@@ -295,7 +308,10 @@ def _run_steps(steps: list[tuple[str, callable]]) -> dict:
 @app.route("/api/nightly/curate", methods=["GET", "POST"])
 def api_nightly_curate():
     """Nightly cycle: fetch + store everything. No model is called here; the
-    España radar and briefing are added later by spain_ai.py on the mini."""
+    España radar and briefing are added later by spain_ai.py on the mini.
+
+    `?only=ia,papers` runs just those steps. sources.json keeps what each source
+    gave in the last run, errors included."""
     if not _cron_authorized():
         return jsonify({"ok": False, "error": "unauthorized"}), 401
 
@@ -304,14 +320,22 @@ def api_nightly_curate():
     from spain import curate_spain
     from thinktanks import curate_thinktanks
     from papers import curate_papers
-    from polls import fetch_and_process
+    from ia import curate_ia
 
-    return jsonify(_run_steps([
+    steps = [
         ("main_curate", curate),
         ("markets_main", fetch_markets_main),
         ("spain", curate_spain),
         ("thinktanks", curate_thinktanks),
         ("papers", curate_papers),
-        ("polls", fetch_and_process),
+        ("ia", curate_ia),
         ("markets_spain", fetch_markets),
-    ]))
+    ]
+    only = request.args.get("only")
+    if only:
+        steps = [s for s in steps if s[0] in only.split(",")]
+
+    rss.report.clear()
+    result = _run_steps(steps)
+    storage.write_json("sources.json", {"at": result["finished"], "sources": rss.report})
+    return jsonify(result)

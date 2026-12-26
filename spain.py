@@ -15,6 +15,7 @@ import xml.etree.ElementTree as ET
 import httpx
 from bs4 import BeautifulSoup
 
+import rss
 import storage
 
 RADAR_SIZE = 10
@@ -50,7 +51,7 @@ def _fetch_feed(url: str) -> str:
         resp.raise_for_status()
         return resp.text
     except Exception as e:
-        print(f"  Failed to fetch {url}: {e}")
+        rss.failed(url, e)
         return ""
 
 

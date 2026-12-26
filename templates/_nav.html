@@ -1,0 +1,15 @@
+{# The tab bar, shared by every page. #}
+{% macro page_nav(active) %}
+<nav class="page-nav">
+  {% for key, href, label in [
+    ('portadas', '/', 'Portadas'),
+    ('main', '/main', 'Main'),
+    ('espana', '/espana', 'España'),
+    ('thinktanks', '/thinktanks', 'Thinktanks'),
+    ('papers', '/papers', 'Papers'),
+    ('ia', '/ia', 'IA'),
+  ] %}
+  <a href="{{ href }}"{% if key == active %} class="active" aria-current="page"{% endif %}>{{ label }}</a>
+  {% endfor %}
+</nav>
+{% endmacro %}

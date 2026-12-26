@@ -133,7 +133,7 @@ Reglas para cada guion:
 - Cada frase con sujeto. Nada de verbos figurados ni tríadas retóricas. Cuenta qué dice cada pieza, no lo valores.
 - Cita al autor y luego el medio: «Noah Smith, en Noahpinion, sostiene que…». Traduce al castellano los títulos y las ideas en inglés.
 - Escribe las cifras como se dicen: «treinta y uno coma dos por ciento», «dos mil veintiséis».
-- España: convierte el briefing en guion hablado y quédate con las cifras de encuestas y mercados que más digan.
+- España: convierte el briefing en guion hablado y quédate con las cifras de mercados que más digan.
 - Main: lo publicado en el último día en newsletters y blogs.
 - Thinktanks y Papers: qué pregunta cada trabajo y qué encuentra, si el resumen lo dice.
 

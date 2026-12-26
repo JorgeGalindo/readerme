@@ -137,7 +137,7 @@ class FrontPageTests(unittest.TestCase):
         with patch.object(server.storage, 'read_json', return_value={}), \
              patch.object(server.storage, 'exists', return_value=False), \
              patch.object(server.read_store, 'load', return_value={}):
-            for path in ('/main', '/espana', '/thinktanks', '/papers'):
+            for path in ('/main', '/espana', '/thinktanks', '/papers', '/ia'):
                 with self.subTest(path=path):
                     response = self.client.get(path)
                     self.assertEqual(response.status_code, 200)

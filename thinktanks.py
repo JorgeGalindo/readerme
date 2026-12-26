@@ -7,7 +7,7 @@ from datetime import datetime, timezone
 import httpx
 from bs4 import BeautifulSoup
 
-from rss import fetch_latest_by_tag
+from rss import failed, fetch_latest_by_tag
 import read_store
 import storage
 
@@ -22,7 +22,7 @@ def _scrape_bbva_research() -> list[dict]:
         resp = httpx.get(url, headers={"User-Agent": "Mozilla/5.0"}, timeout=15, follow_redirects=True)
         resp.raise_for_status()
     except Exception as e:
-        print(f"  Failed to fetch BBVA Research: {e}")
+        failed("BBVA Research", e)
         return []
 
     soup = BeautifulSoup(resp.text, "html.parser")

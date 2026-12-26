@@ -1,7 +1,7 @@
 """Radar and briefing for the España tab, written on the Mac mini.
 
 Runs from launchd (ops/com.jorge.readerme-ia.plist) every morning after the
-Vercel nightly. It reads spain.json, polls.json and markets.json from Vercel
+Vercel nightly. It reads spain.json and markets.json from Vercel
 Redis (Upstash), asks `claude -p` (Jorge's Claude subscription, not the paid API) to pick
 the ten articles that matter for political risk and to write a short factual
 briefing, and writes spain.json back with both.
@@ -52,21 +52,6 @@ SCHEMA = {
 }
 
 
-def _poll_lines(polls: dict) -> list[str]:
-    lines = []
-    averages = polls.get("averages") or {}
-    for party in ("PP", "PSOE", "VOX", "SUMAR", "PODEMOS"):
-        latest = next((v for v in reversed(averages.get(party) or []) if v is not None), None)
-        if latest is not None:
-            lines.append(f"- {party}: {latest}%")
-    bloc = polls.get("bloc") or {}
-    if bloc:
-        lines.append(f"- Bloque derecha (PP+Vox): {bloc.get('right_bloc', '?')}%")
-        lines.append(f"- Bloque izquierda (PSOE+Sumar+Podemos+regionales): {bloc.get('left_bloc', '?')}%")
-        lines.append(f"- Diferencia: {bloc.get('gap_label', '?')}")
-    return lines
-
-
 def _market_lines(markets: dict) -> list[str]:
     lines = []
     for event in (markets or {}).get("events", []):
@@ -75,7 +60,7 @@ def _market_lines(markets: dict) -> list[str]:
     return lines
 
 
-def build_prompt(spain: dict, polls: dict, markets: dict) -> str:
+def build_prompt(spain: dict, markets: dict) -> str:
     candidates = spain.get("candidates") or []
     articles = "\n\n".join(
         f"[{i}] \"{a['title']}\" — {a['source']}\n    {(a.get('summary') or '')[:200]}"
@@ -87,10 +72,7 @@ def build_prompt(spain: dict, polls: dict, markets: dict) -> str:
 
 1. radar: elige las {RADAR_SIZE} noticias de medios españoles más relevantes para el análisis de riesgo político del país, como lo haría un analista de Eurasia Group. Prioriza estabilidad del Gobierno, cambios legislativos o regulatorios de calado, tensiones territoriales, política fiscal y presupuestaria, relación con la UE, conflictividad sindical, encuestas y dinámica electoral, nombramientos o dimisiones clave y política energética o industrial con impacto macro. Deja fuera sucesos, deportes, cultura y crónica social. Para cada una da su índice [N] y una frase en español orientada a riesgo político, analítica y no descriptiva.
 
-2. briefing: un resumen escrito de la situación política de hoy, de 250 a 350 palabras como máximo, en español. Tono de agencia: factual, sin opinión ni valoraciones de riesgo, sin decir si la situación «se calienta». Primer párrafo: encuestas, con la cifra de cada partido y de los bloques. Segundo párrafo: de los mercados de predicción, solo las dos o tres cifras que más dicen, no todas. Después, las noticias más relevantes: qué ha pasado, quién lo ha dicho o hecho y un dato concreto si lo hay. No conectes noticias con interpretaciones causales. Escribe cifras con coma decimal y el signo % («31,2%»). Párrafos corridos separados por una línea en blanco, sin títulos, viñetas, negritas ni ningún otro formato.
-
-ENCUESTAS (media):
-{chr(10).join(_poll_lines(polls)) or "No disponibles."}
+2. briefing: un resumen escrito de la situación política de hoy, de 250 a 350 palabras como máximo, en español. Tono de agencia: factual, sin opinión ni valoraciones de riesgo, sin decir si la situación «se calienta». Primer párrafo: de los mercados de predicción, solo las dos o tres cifras que más dicen, no todas. Después, las noticias más relevantes: qué ha pasado, quién lo ha dicho o hecho y un dato concreto si lo hay. No conectes noticias con interpretaciones causales. Escribe cifras con coma decimal y el signo % («31,2%»). Párrafos corridos separados por una línea en blanco, sin títulos, viñetas, negritas ni ningún otro formato.
 
 MERCADOS DE PREDICCIÓN (Polymarket):
 {chr(10).join(_market_lines(markets)) or "No disponibles."}
@@ -166,10 +148,9 @@ def main() -> int:
         print(f"Already done for {spain.get('generated_at')}")
         return 0
 
-    polls = storage.read_json("polls.json") or {}
     markets = storage.read_json("markets.json") or {}
     print(f"{datetime.now():%Y-%m-%d %H:%M} — {len(spain['candidates'])} candidates, asking {MODEL}…")
-    answer = ask_claude(build_prompt(spain, polls, markets))
+    answer = ask_claude(build_prompt(spain, markets))
     updated = apply(spain, answer)
 
     # The nightly may have rewritten the file while Claude was thinking.

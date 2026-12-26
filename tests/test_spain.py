@@ -42,14 +42,12 @@ class RssRadarTests(unittest.TestCase):
 class SpainAiTests(unittest.TestCase):
     spain_data = {"generated_at": "2026-11-07T02:01:00+00:00", "candidates": CANDIDATES, "intl": []}
 
-    def test_prompt_lists_numbered_candidates_polls_and_markets(self):
+    def test_prompt_lists_numbered_candidates_and_markets(self):
         prompt = spain_ai.build_prompt(
             self.spain_data,
-            {"averages": {"PP": [33.0, 33.4], "PSOE": [27.1]}, "bloc": {"right_bloc": 47}},
             {"events": [{"title": "Next Prime Minister of Spain?",
                          "outcomes": [{"label": "Feijóo", "price": 87.5}]}]})
         self.assertIn('[4] "Titular 4" — El Mundo', prompt)
-        self.assertIn("- PP: 33.4%", prompt)
         self.assertIn("Next Prime Minister of Spain?: Feijóo 87.5%", prompt)
 
     def test_apply_keeps_valid_unique_picks_and_marks_the_day(self):
@@ -83,7 +81,7 @@ class SpainAiTests(unittest.TestCase):
 
 class SpainPageTests(unittest.TestCase):
     def render(self, spain_data):
-        files = {"spain.json": spain_data, "polls.json": {}, "markets.json": {"events": [{
+        files = {"spain.json": spain_data, "markets.json": {"events": [{
             "id": "1", "title": "Next Prime Minister of Spain?", "url": "https://polymarket.com/event/x",
             "section": "España", "end_date": "2026-11-30", "volume_24h": 1,
             "outcomes": [{"label": "Feijóo", "price": 87.5, "change_1w": 3.5, "dates": [], "prices": []},

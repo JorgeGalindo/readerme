@@ -97,10 +97,11 @@ class ReadApiTests(unittest.TestCase):
             "main.json": {"articles": [{"source_url": url, "title": "Prueba", "site_name": "Source"}]},
             "papers.json": {"articles": [{"url": url, "title": "Prueba", "source": "Source"}]},
             "thinktanks.json": {"articles": [{"url": url, "title": "Prueba", "source": "Source", "subtag": "classic"}]},
+            "ia.json": {"articles": [{"url": url, "title": "Prueba", "source": "Source"}]},
         }
         with patch.object(server.storage, "read_json", side_effect=lambda name: documents.get(name, {})), \
              patch.object(read_store, "load", return_value={url: "date"}):
-            for route in ("/main", "/papers", "/thinktanks"):
+            for route in ("/main", "/papers", "/thinktanks", "/ia"):
                 with self.subTest(route=route):
                     response = self.client.get(route)
                     self.assertEqual(response.status_code, 200)
@@ -113,7 +114,7 @@ class ReadApiTests(unittest.TestCase):
         with patch.object(server.storage, "read_json", return_value={}), \
              patch.object(server.storage, "exists", return_value=False), \
              patch.object(read_store, "load", return_value={}):
-            for route in ("/main", "/espana", "/papers", "/thinktanks"):
+            for route in ("/main", "/espana", "/papers", "/thinktanks", "/ia"):
                 with self.subTest(route=route):
                     response = self.client.get(route)
                     self.assertEqual(response.status_code, 200)

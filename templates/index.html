@@ -12,18 +12,13 @@
   <link href="https://fonts.googleapis.com/css2?family=Roboto+Mono:ital,wght@0,300;0,400;0,500;0,600;0,700;1,400&display=swap" rel="stylesheet">
   <link rel="stylesheet" href="/static/style.css">
 </head>
+{% from '_nav.html' import page_nav %}
 {% from '_markets.html' import markets_block %}
 {% from '_audio.html' import audio_block %}
 <body>
   <header>
     <h1>readerme <span class="meta">{{ generated_at }} &middot; <span id="unreadCount">{{ articles|length }}</span> sin leer &middot; <a href="#" class="reset-link" onclick="event.preventDefault(); resetRead()">borrar leídos</a></span></h1>
-    <nav class="page-nav">
-      <a href="/">Portadas</a>
-      <a href="/main" class="active">Main</a>
-      <a href="/espana">España</a>
-      <a href="/thinktanks">Thinktanks</a>
-      <a href="/papers">Papers</a>
-    </nav>
+    {{ page_nav('main') }}
     <p id="readStatus" class="read-status" role="status" hidden></p>
   </header>
 

@@ -6,11 +6,14 @@ and stop at the first item whose id is in state — everything above is new.
 """
 
 import hashlib
+import json
+import re
 import time
 from dataclasses import dataclass
 from datetime import datetime, timezone
 from email.utils import parsedate_to_datetime
 from typing import Optional
+from urllib.parse import urljoin
 
 import httpx
 from bs4 import BeautifulSoup
@@ -24,6 +27,24 @@ HTTP_HEADERS = {
     "Accept": "application/rss+xml, application/atom+xml, application/xml;q=0.9, text/xml;q=0.9, text/html;q=0.7, */*;q=0.5",
     "Accept-Language": "en-US,en;q=0.9,es;q=0.8",
 }
+
+
+# What each source gave in this run: "12 items" or "error: …". The nightly saves
+# it as sources.json, because some sites answer a laptop and refuse Vercel, and
+# a source that fails there leaves no other trace.
+report: dict[str, str] = {}
+
+
+def failed(site: str, why) -> None:
+    reason = str(why).splitlines()[0] if str(why) else type(why).__name__
+    print(f"  [skip] {site}: {reason}")
+    report[site] = f"error: {reason}"
+
+
+def _get(url: str) -> httpx.Response:
+    r = httpx.get(url, headers=HTTP_HEADERS, timeout=20, follow_redirects=True)
+    r.raise_for_status()
+    return r
 
 
 def _load_feeds() -> list[dict]:
@@ -134,6 +155,10 @@ def _parse_feed(xml_text: str, site_name: str, rss_url: str) -> list[dict]:
             else:
                 author = author_el.text.strip()
 
+        # Category (OpenAI tells research from product news with it)
+        kind_el = it.find("category")
+        kind = (kind_el.get("term") or kind_el.text).strip() if kind_el else ""
+
         articles.append({
             "id": _stable_id(url, guid),
             "title": title,
@@ -142,6 +167,7 @@ def _parse_feed(xml_text: str, site_name: str, rss_url: str) -> list[dict]:
             "summary": summary,
             "author": author,
             "published_date": published_iso,
+            "kind": kind,
             "_feed": rss_url,
         })
 
@@ -167,20 +193,15 @@ def _fetch_one(rss_url: str, site_name: str, last_seen_id: Optional[str]) -> tup
     items (first run for this feed).
     """
     try:
-        r = httpx.get(rss_url, headers=HTTP_HEADERS, timeout=20, follow_redirects=True)
-        r.raise_for_status()
+        articles = _parse_feed(_get(rss_url).text, site_name, rss_url)
     except Exception as e:
-        print(f"  [skip] {site_name}: {e}")
-        return [], last_seen_id or ""
-
-    try:
-        articles = _parse_feed(r.text, site_name, rss_url)
-    except Exception as e:
-        print(f"  [parse-error] {site_name}: {e}")
+        failed(site_name, e)
         return [], last_seen_id or ""
 
     if not articles:
+        failed(site_name, "empty feed")
         return [], last_seen_id or ""
+    report[site_name] = f"{len(articles)} items"
 
     new_top_id = articles[0]["id"]
 
@@ -199,24 +220,31 @@ def _fetch_one(rss_url: str, site_name: str, last_seen_id: Optional[str]) -> tup
 
 
 def _fetch_articles(feed: dict) -> list[dict]:
-    """Dispatch by feed_type. Default 'rss' parses RSS/Atom; custom types route
-    to dedicated handlers (sitemap, scrape) for sites that don't expose feeds."""
-    rss_url = feed["rss_url"]
-    site = feed.get("site_name") or rss_url
+    """Dispatch by feed_type. Default 'rss' parses RSS/Atom; the other types read
+    the listing page of sites that don't expose feeds. `exclude` in feeds.json
+    drops items whose URL contains any of those strings."""
+    url = feed["rss_url"]
+    site = feed.get("site_name") or url
     feed_type = feed.get("feed_type", "rss")
-
-    if feed_type == "sitemap_tbi":
-        return _fetch_tbi_sitemap(rss_url, site)
-    if feed_type == "scrape_epc":
-        return _fetch_epc_scrape(rss_url, site)
-
     try:
-        r = httpx.get(rss_url, headers=HTTP_HEADERS, timeout=20, follow_redirects=True)
-        r.raise_for_status()
-        return _parse_feed(r.text, site, rss_url)
+        if feed_type == "cards":
+            articles = _fetch_cards(url, site, feed["path"])
+        elif feed_type == "anthropic":
+            articles = _fetch_anthropic(url, site)
+        elif feed_type == "scrape_epc":
+            articles = _fetch_epc_scrape(url, site)
+        else:
+            articles = _parse_feed(_get(url).text, site, url)
     except Exception as e:
-        print(f"  [skip] {site}: {e}")
+        failed(site, e)
         return []
+    exclude = feed.get("exclude", [])
+    articles = [a for a in articles if not any(part in a["source_url"] for part in exclude)]
+    if articles:
+        report[site] = f"{len(articles)} items"
+    else:
+        failed(site, "empty feed")
+    return articles
 
 
 def fetch_latest_by_tag(tag: str, max_per_feed: int = 10, sleep_between: float = 0.3) -> list[dict]:
@@ -238,74 +266,104 @@ def fetch_latest_by_tag(tag: str, max_per_feed: int = 10, sleep_between: float =
     return out
 
 
-def _fetch_tbi_sitemap(sitemap_url: str, site_name: str, max_items: int = 25) -> list[dict]:
-    """Tony Blair Institute exposes no RSS but does publish a sitemap with
-    `lastmod` for every /insights/ page. We sort by lastmod desc and take the
-    most recent N. Title is fetched per-page (one extra request each)."""
+def _item(url: str, title: str, site_name: str, feed_url: str,
+          summary: str = "", date: str = "", kind: str = "") -> dict:
+    return {
+        "id": hashlib.sha1(url.encode()).hexdigest(),
+        "title": title,
+        "source_url": url,
+        "site_name": site_name,
+        "summary": summary,
+        "author": "",
+        "published_date": date,
+        "kind": kind,
+        "_feed": feed_url,
+    }
+
+
+_CARD_DATE = re.compile(r"\b(?:(\d{1,2})(?:st|nd|rd|th)? ([A-Z][a-z]{2})[a-z]*|([A-Z][a-z]{2})[a-z]* (\d{1,2})),? (20\d\d)\b")
+
+
+def _card_date(text: str) -> str:
+    """«10th December 2026» or «Dec 8, 2026» -> ISO 8601."""
+    m = _CARD_DATE.search(text)
+    if not m:
+        return ""
     try:
-        r = httpx.get(sitemap_url, headers=HTTP_HEADERS, timeout=20, follow_redirects=True)
-        r.raise_for_status()
-        soup = BeautifulSoup(r.text, "xml")
-    except Exception as e:
-        print(f"  [skip] {site_name}: sitemap fetch failed: {e}")
-        return []
+        day = datetime.strptime(f"{m[1] or m[4]} {m[2] or m[3]} {m[5]}", "%d %b %Y")
+    except ValueError:
+        return ""
+    return day.replace(tzinfo=timezone.utc).isoformat()
 
-    insights = []
-    for u in soup.find_all("url"):
-        loc_el = u.find("loc")
-        lastmod_el = u.find("lastmod")
-        if not loc_el or "/insights/" not in loc_el.text:
+
+def _fetch_cards(page_url: str, site_name: str, path: str) -> list[dict]:
+    """Listing page with one card per publication: a link under `path` around the
+    heading, with the date and a line of summary inside the link or next to it.
+    The Tony Blair Institute and the AI Security Institute publish no RSS."""
+    headings = ["h2", "h3", "h4", "h5"]
+    soup = BeautifulSoup(_get(page_url).text, "html.parser")
+    cards: dict[str, dict] = {}
+    for link in soup.select(f"a[href*='{path}']"):
+        heading = link.find(headings)
+        if not heading:
             continue
-        insights.append((loc_el.text, lastmod_el.text if lastmod_el else ""))
+        card = link if link.find("p") else link.parent
+        if len(card.find_all(headings)) > 1:  # the parent holds other cards too
+            card = link
+        lines = [p.get_text(" ", strip=True) for p in card.find_all("p")]
+        summary = max(lines, key=len, default="")
+        url = urljoin(page_url, link["href"])
+        cards.setdefault(url, _item(
+            url, heading.get_text(" ", strip=True), site_name, page_url,
+            summary=summary[:400] if len(summary) >= 40 else "",  # shorter: a tag or the date
+            date=_card_date(" ".join(lines))))
+    return list(cards.values())
 
-    insights.sort(key=lambda x: x[1], reverse=True)
-    out = []
-    for url, lastmod in insights[:max_items]:
-        title = ""
+
+ANTHROPIC_PAGES = ("news", "research", "institute", "engineering")
+_NEXT_PAYLOAD = re.compile(r'self\.__next_f\.push\(\[1,("(?:[^"\\]|\\.)*")\]\)')
+
+
+def _fetch_anthropic(base_url: str, site_name: str) -> list[dict]:
+    """Anthropic publishes no RSS. Its listing pages carry their articles as JSON
+    (title, date, summary) in the Next.js payload; no single page has them all."""
+    decoder = json.JSONDecoder()
+    found: dict[str, dict] = {}
+    for page in ANTHROPIC_PAGES:
         try:
-            pr = httpx.get(url, headers=HTTP_HEADERS, timeout=15, follow_redirects=True)
-            if pr.status_code == 200:
-                psoup = BeautifulSoup(pr.text, "html.parser")
-                t_el = psoup.find("meta", property="og:title") or psoup.find("title")
-                if t_el:
-                    title = t_el.get("content") if t_el.name == "meta" else t_el.text
-                    title = (title or "").strip()
-        except Exception:
-            pass
-        if not title:
-            # Fallback: derive from URL slug
-            title = url.rstrip("/").rsplit("/", 1)[-1].replace("-", " ").title()
-
-        out.append({
-            "id": hashlib.sha1(url.encode()).hexdigest(),
-            "title": title,
-            "source_url": url,
-            "site_name": site_name,
-            "summary": "",
-            "author": "",
-            "published_date": _parse_date(lastmod),
-            "_feed": sitemap_url,
-        })
-        time.sleep(0.2)
-    return out
+            html = _get(urljoin(base_url, page)).text
+        except Exception as e:
+            failed(f"{site_name} /{page}", e)
+            continue
+        payload = "".join(json.loads(chunk) for chunk in _NEXT_PAYLOAD.findall(html))
+        for start in re.finditer(r'\{"_id":', payload):
+            try:
+                art, _ = decoder.raw_decode(payload, start.start())
+            except ValueError:
+                continue
+            if art.get("_type") != "article" or not art.get("title") or not art.get("publishedOn"):
+                continue
+            slug = (art.get("slug") or {}).get("current")
+            target = art.get("linkedUrl") or (f"/{art.get('articleType')}/{slug}" if slug else "")
+            url = urljoin(base_url, target)
+            # The same article also appears, without summary, as a related link.
+            if not target or (url in found and not art.get("summary")):
+                continue
+            teams = art.get("cardTeams") or []
+            found[url] = _item(url, " ".join(art["title"].split()), site_name, base_url,
+                               summary=_strip_html(art.get("summary") or ""),
+                               date=_parse_date(art["publishedOn"]),
+                               kind=teams[0].get("title", "") if teams else "")
+    return sorted(found.values(), key=lambda a: a["published_date"], reverse=True)
 
 
 def _fetch_epc_scrape(page_url: str, site_name: str, max_items: int = 20) -> list[dict]:
     """European Policy Centre publishes no RSS. Scrape /publications/ HTML."""
-    try:
-        r = httpx.get(page_url, headers=HTTP_HEADERS, timeout=20, follow_redirects=True)
-        r.raise_for_status()
-    except Exception as e:
-        print(f"  [skip] {site_name}: {e}")
-        return []
-
-    soup = BeautifulSoup(r.text, "html.parser")
+    soup = BeautifulSoup(_get(page_url).text, "html.parser")
     seen = set()
     out = []
     for a in soup.select("a[href*='/publication/']"):
-        href = a.get("href", "")
-        if not href.startswith("http"):
-            href = "https://www.epc.eu" + href
+        href = urljoin(page_url, a.get("href", ""))
         if href in seen:
             continue
         text = a.get_text(strip=True)
@@ -313,16 +371,7 @@ def _fetch_epc_scrape(page_url: str, site_name: str, max_items: int = 20) -> lis
         if not text or len(text) < 20 or text.lower() in ("read more", "publications"):
             continue
         seen.add(href)
-        out.append({
-            "id": hashlib.sha1(href.encode()).hexdigest(),
-            "title": text,
-            "source_url": href,
-            "site_name": site_name,
-            "summary": "",
-            "author": "",
-            "published_date": "",
-            "_feed": page_url,
-        })
+        out.append(_item(href, text, site_name, page_url))
         if len(out) >= max_items:
             break
     return out

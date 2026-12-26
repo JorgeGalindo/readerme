@@ -1,0 +1,139 @@
+import json
+import unittest
+from unittest.mock import patch
+
+from bs4 import BeautifulSoup
+
+import ia
+import rss
+import server
+
+
+class Page:
+    def __init__(self, text):
+        self.text = text
+
+
+def next_page(*articles):
+    """A listing page as Next.js serves it: JSON split across escaped chunks."""
+    payload = '16:{"cards":[' + ",".join(json.dumps(a) for a in articles) + "]}"
+    half = len(payload) // 2
+    return Page("".join(f"<script>self.__next_f.push([1,{json.dumps(part)}])</script>"
+                        for part in (payload[:half], payload[half:])))
+
+
+def article(slug, day, **extra):
+    return {"_id": slug, "_type": "article", "title": f"Título {slug}", "publishedOn": day,
+            "articleType": "research", "slug": {"current": slug}, **extra}
+
+
+class SourceTestCase(unittest.TestCase):
+    def setUp(self):
+        rss.report.clear()
+        self.addCleanup(rss.report.clear)
+
+
+class CardsTests(SourceTestCase):
+    def cards(self, html, path):
+        with patch.object(rss, "_get", return_value=Page(html)):
+            return rss._fetch_cards("https://example.org/list", "Sitio", path)
+
+    def test_details_next_to_the_link(self):
+        [card] = self.cards("""<div><a href="/blog/uno"><h3>Informe uno</h3></a>
+            <p>Cyber &amp; Autonomous Systems</p><p>Dec 8, 2026</p>
+            <p>Una descripción con más de cuarenta caracteres.</p>
+            <a href="/blog/uno">Read post</a></div>""", "/blog/")
+        self.assertEqual((card["title"], card["source_url"]), ("Informe uno", "https://example.org/blog/uno"))
+        self.assertEqual(card["published_date"][:10], "2026-12-08")
+        self.assertEqual(card["summary"], "Una descripción con más de cuarenta caracteres.")
+
+    def test_details_inside_the_link_repeated_cards_and_neighbours(self):
+        inside = """<a href="/insights/x/dos"><h5>Dos</h5><p>Paper | 10th December 2026</p></a>"""
+        cards = self.cards(f"""<a href="/insights/x">Tema</a>
+            <div><a href="/insights/x/uno"><h2>Uno</h2></a>{inside}</div>{inside}""", "/insights/")
+        self.assertEqual([c["title"] for c in cards], ["Uno", "Dos"])
+        self.assertEqual(cards[0]["published_date"], "")  # not its neighbour's date
+        self.assertEqual(cards[1]["published_date"][:10], "2026-12-10")
+        self.assertEqual(cards[1]["summary"], "")  # the date line is not a summary
+
+
+class AnthropicTests(SourceTestCase):
+    def fetch(self, pages):
+        def get(url):
+            page = pages.get(url.rsplit("/", 1)[1])
+            if page is None:
+                raise RuntimeError("404 Not Found")
+            return page
+        with patch.object(rss, "_get", side_effect=get):
+            return rss._fetch_articles({"site_name": "Anthropic", "rss_url": "https://www.anthropic.com/",
+                                        "feed_type": "anthropic"})
+
+    def test_joins_the_pages_newest_first_and_keeps_the_full_version(self):
+        full = article("uno", "2026-12-20", summary="Resumen", cardTeams=[{"title": "Economics"}])
+        empty = next_page()
+        got = self.fetch({
+            "news": next_page(article("uno", "2026-12-20"), article("dos", "2026-12-22", articleType="news")),
+            "research": next_page(full, article("uno", "2026-12-20"), {"_id": "x", "_type": "event", "title": "Acto"}),
+            "institute": next_page({**article("tres", "2026-12-21"), "slug": None, "linkedUrl": "/institute/tres"}),
+            "engineering": empty})
+        self.assertEqual([a["source_url"] for a in got], [
+            "https://www.anthropic.com/news/dos", "https://www.anthropic.com/institute/tres",
+            "https://www.anthropic.com/research/uno"])
+        self.assertEqual((got[2]["summary"], got[2]["kind"]), ("Resumen", "Economics"))
+        self.assertEqual(rss.report, {"Anthropic": "3 items"})
+
+    def test_a_missing_page_is_reported_and_the_rest_still_arrive(self):
+        got = self.fetch({"news": next_page(article("uno", "2026-12-20"))})
+        self.assertEqual(len(got), 1)
+        self.assertEqual(rss.report["Anthropic /research"], "error: 404 Not Found")
+
+
+class ReportTests(SourceTestCase):
+    FEED = """<rss><channel>
+        <item><title>Informe</title><link>https://openai.com/index/informe</link><category>Research</category></item>
+        <item><title>Cliente</title><link>https://openai.com/business/customer-stories/x</link></item>
+        </channel></rss>"""
+
+    def test_excluded_urls_are_dropped_and_the_category_is_kept(self):
+        with patch.object(rss, "_get", return_value=Page(self.FEED)):
+            [item] = rss._fetch_articles({"site_name": "OpenAI", "rss_url": "https://openai.com/rss",
+                                          "exclude": ["/business/"]})
+        self.assertEqual((item["title"], item["kind"]), ("Informe", "Research"))
+        self.assertEqual(rss.report, {"OpenAI": "1 items"})
+
+    def test_a_source_that_fails_or_comes_empty_leaves_a_trace(self):
+        with patch.object(rss, "_get", side_effect=RuntimeError("403 Forbidden\nmore")):
+            self.assertEqual(rss._fetch_one("https://a/rss", "Autor", "last"), ([], "last"))
+            self.assertEqual(rss._fetch_articles({"site_name": "Centro", "rss_url": "https://b"}), [])
+        with patch.object(rss, "_get", return_value=Page("<rss/>")):
+            self.assertEqual(rss._fetch_articles({"site_name": "Vacío", "rss_url": "https://c"}), [])
+        self.assertEqual(rss.report, {"Autor": "error: 403 Forbidden", "Centro": "error: 403 Forbidden",
+                                      "Vacío": "error: empty feed"})
+
+    def test_the_nightly_can_run_one_step_and_stores_the_report(self):
+        written = {}
+        with patch.dict(server.os.environ, {"CRON_SECRET": ""}), \
+             patch.object(ia, "curate_ia", side_effect=lambda: rss.failed("METR", "timeout")), \
+             patch.object(server.storage, "write_json", side_effect=lambda n, o: written.update({n: o})):
+            result = server.app.test_client().get("/api/nightly/curate?only=ia").json
+        self.assertEqual([s["step"] for s in result["steps"]], ["ia"])
+        self.assertEqual(written["sources.json"]["sources"], {"METR": "error: timeout"})
+
+
+class IaPageTests(unittest.TestCase):
+    def test_sources_keep_the_order_of_the_file_and_read_items_disappear(self):
+        def item(source, n, kind=""):
+            return {"title": f"{source} {n}", "url": f"https://x.org/{source}/{n}", "source": source,
+                    "kind": kind, "summary": "Resumen", "date": "", "app_url": ""}
+        stored = {"ia.json": {"generated_at": "2026-12-26T02:00:00+00:00", "articles": [
+            item("OpenAI", 1, "Research"), item("OpenAI", 2), item("Anthropic", 1), item("METR", 1)]}}
+        with patch.object(server.storage, "read_json", side_effect=lambda n: stored.get(n)), \
+             patch.object(server.read_store, "load", return_value={"https://x.org/METR/1": "date"}):
+            page = BeautifulSoup(server.app.test_client().get("/ia").data, "html.parser")
+        self.assertEqual([h.get_text() for h in page.select(".section-title")], ["OpenAI", "Anthropic"])
+        self.assertEqual(" ".join(page.select_one(".source-reason").get_text().split()), "Research · Resumen")
+        self.assertEqual(page.select_one(".page-nav .active").get_text(), "IA")
+
+
+if __name__ == "__main__":
+    unittest.main()

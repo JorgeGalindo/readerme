@@ -1,8 +1,8 @@
 # readerme
 
-Lector personal con cinco pestañas (Portadas, Main, España, Thinktanks, Papers) y mercados de predicción.
+Lector personal con seis pestañas (Portadas, Main, España, Thinktanks, Papers, IA) y mercados de predicción.
 
-Desde noviembre de 2026 nada de lo que corre en Vercel llama a una API de pago. Las partes con IA las hace el Mac mini cada mañana con `claude -p`, que va con la suscripción de Claude, no con créditos de la API: el radar y el briefing de España y, desde diciembre de 2026, un resumen en audio de cada pestaña con voz de ElevenLabs. Si el mini no las hace, las pestañas se actualizan igual, sin radar ni audio. El texto generado del botón Compartir se quitó.
+Desde noviembre de 2026 nada de lo que corre en Vercel llama a una API de pago. Las partes con IA las hace el Mac mini cada mañana con `claude -p`, que va con la suscripción de Claude, no con créditos de la API: el radar y el briefing de España y, desde diciembre de 2026, un resumen en audio de cada pestaña (menos IA) con voz de ElevenLabs. Si el mini no las hace, las pestañas se actualizan igual, sin radar ni audio. El texto generado del botón Compartir se quitó.
 
 Los datos viven en Redis (Upstash, el mismo del registro de leídos). Hasta el 5 de diciembre de 2026 estaban en Vercel Blob, y el plan Hobby suspendió el almacén por pasarse del cupo: cada petición en frío listaba el almacén entero, que es la operación cara. La web se quedó en blanco hasta el cambio.
 
@@ -12,13 +12,13 @@ Los datos viven en Redis (Upstash, el mismo del registro de leídos). Hasta el 5
 Vercel, 02:00 UTC (/api/nightly/curate, sin modelos)
   data/feeds.json ─► rss.py ─► curator.py ─► main.json ──────────────► /main
                             ├► thinktanks.py ─► thinktanks.json ─────► /thinktanks
-                            └► papers.py ─► papers.json ─────────────► /papers
+                            ├► papers.py ─► papers.json ─────────────► /papers
+                            └► ia.py ─► ia.json ─────────────────────► /ia
   spain.py (RSS medios + prensa internacional) ─► spain.json ────────► /espana
   markets.py (Polymarket Gamma + CLOB) ─► markets_main.json / markets.json
-  polls.py (colmenadedatos) ─► polls.json
 
 Mac mini, 07:00 y 09:30 (launchd com.jorge.readerme-ia)
-  spain_ai.py: spain.json + polls.json + markets.json ─► claude -p ─► spain.json
+  spain_ai.py: spain.json + markets.json ─► claude -p ─► spain.json
                (radar de 10 noticias con su frase + briefing en texto)
   audio_ai.py: lo nuevo de cada pestaña ─► claude -p (guiones) ─► ElevenLabs
                ─► audio/<pestaña>-<fecha>.mp3 + audio.json ─► reproductor en la pestaña
@@ -68,20 +68,35 @@ Las funciones corren en París (`cdg1`, en `vercel.json`): más cerca de los per
 > `*.substack.com` se dejan intactos: la app reclama ese comodín.
 
 ### España (`/espana`)
-- **Briefing de hoy**: texto de 250-350 palabras escrito en el mini (encuestas, mercados, noticias). Solo aparece si es del ciclo de hoy.
-- **Cómo va el voto**: Chart.js con datos de colmenadedatos.
+- **Briefing de hoy**: texto de 250-350 palabras escrito en el mini (mercados y noticias). Solo aparece si es del ciclo de hoy.
 - **Mercados**: los seis eventos de Polymarket sobre España con más volumen.
 - **Lo que se dice fuera**: Economist, FT, Politico Europe, Guardian (filtro España).
 - **Radar de riesgo político**: diez noticias de medios españoles. Con el mini, elegidas por Claude con una frase orientada a riesgo político; sin él, el último titular de cada medio por turnos, con un aviso.
 
 ### Thinktanks (`/thinktanks`)
 - 3 subsecciones:
-  - **Classic**: Tony Blair Institute (sitemap parser), European Policy Centre (HTML scraper).
+  - **Classic**: Tony Blair Institute (página de publicaciones, tipo `cards`), European Policy Centre (HTML scraper).
   - **España**: Elcano, Fedea, BBVA Research (scraper).
-  - **Abundance**: Progress Ireland, Abundance Institute, Center for Growth and Opportunity.
+  - **Abundance**: Progress Ireland, Abundance Institute. El Center for Growth and Opportunity se quitó en diciembre de 2026: no publica desde abril de 2025.
 
 ### Papers (`/papers`)
 - NBER (Education / Children / Political Economy), Banco de España, VoxEU/CEPR. Lista cronológica por fuente, sin scoring. IZA se quitó en noviembre de 2026: llegaba por politepol.com, que ya no existe, y IZA no tiene RSS propio.
+
+### IA (`/ia`)
+- Lo que publican los laboratorios y quienes los miden o evalúan, una sección por fuente en el orden de `feeds.json` y las 15 últimas de cada una: OpenAI, Anthropic, METR, Epoch AI, AI Security Institute (Reino Unido) y Google DeepMind.
+- **OpenAI**: su RSS sin los casos de clientes ni los cursos (`"exclude": ["/business/", "/policies/"]`), que en diciembre de 2026 eran un tercio de lo que publica.
+- **Anthropic** no tiene RSS. `rss.py` lee el JSON que traen sus páginas de noticias, investigación, Institute e ingeniería (`feed_type: anthropic`); ahí salen también los informes del Economic Index.
+- **AI Security Institute** tampoco: se lee su blog con el mismo tipo `cards` que el Tony Blair Institute.
+
+## Fuentes
+
+`data/feeds.json` tiene una línea por fuente. `feed_type` dice cómo se lee: sin él, RSS o Atom; `cards`, una página de listado con una tarjeta por publicación (`path` es el trozo de URL que comparten); `anthropic` y `scrape_epc`, sus casos propios.
+
+Cada pasada nocturna guarda en `sources.json` qué ha dado cada fuente, «12 items» o «error: …». Hace falta porque hay sitios que responden a un portátil y rechazan a Vercel, y una fuente que falla allí no se nota en la web. Para verlo:
+
+```bash
+curl -H "Authorization: Bearer $CRON_SECRET" https://readerme.vercel.app/api/store/sources.json
+```
 
 ## Mercados
 
@@ -96,7 +111,7 @@ El histórico de 30 días sale del CLOB, de uno en uno con reintentos y una segu
 
 ## IA en el mini
 
-`spain_ai.py` lee `spain.json`, `polls.json` y `markets.json` de Redis, manda las candidatas a `claude -p` (modelo `claude-sonnet-5-5`, sin herramientas, salida validada con `--json-schema`) y vuelve a escribir `spain.json` con el radar y el briefing. Si ya está hecho para el ciclo de hoy no repite (`--force` para rehacerlo). Si la nightly reescribe el fichero mientras Claude responde, no pisa nada y lo deja para la siguiente pasada. Un fallo deja una notificación en el Mac y una línea en `~/Library/Logs/readerme-ia.log`.
+`spain_ai.py` lee `spain.json` y `markets.json` de Redis, manda las candidatas a `claude -p` (modelo `claude-sonnet-5-5`, sin herramientas, salida validada con `--json-schema`) y vuelve a escribir `spain.json` con el radar y el briefing. Si ya está hecho para el ciclo de hoy no repite (`--force` para rehacerlo). Si la nightly reescribe el fichero mientras Claude responde, no pisa nada y lo deja para la siguiente pasada. Un fallo deja una notificación en el Mac y una línea en `~/Library/Logs/readerme-ia.log`.
 
 Instalación en el mini:
 
@@ -137,10 +152,10 @@ Vercel Cron, una sola llamada bajo el límite de 300 s por función:
   3. España (RSS) → spain.json
   4. Thinktanks (RSS por subtag + scrape BBVA)
   5. Papers (RSS)
-  6. Polls (colmenadedatos)
+  6. IA (RSS + páginas de Anthropic y AI Security Institute)
   7. Polymarket España → markets.json
 
-Disparable manualmente con `Authorization: Bearer $CRON_SECRET`. Después, a las 07:00 hora local, el mini añade el radar y el briefing.
+Disparable manualmente con `Authorization: Bearer $CRON_SECRET`; con `?only=ia,papers` corre solo esos pasos. Después, a las 07:00 hora local, el mini añade el radar y el briefing.
 
 ## Setup
 
@@ -183,14 +198,14 @@ El avance de los feeds RSS se confirma después de guardar `main.json`. Si falla
 readerme/
 ├── run.py            # CLI
 ├── curator.py        # Main: RSS deltas → main.json
-├── rss.py            # parsers (RSS/Atom + sitemap_tbi + scrape_epc)
+├── rss.py            # parsers (RSS/Atom, cards, anthropic, scrape_epc) + registro de fallos
 ├── thinktanks.py     # /thinktanks
 ├── papers.py         # /papers
+├── ia.py             # /ia
 ├── substack.py       # posts de dominio propio -> open.substack.com (Universal Links)
 ├── spain.py          # /espana: RSS y radar sin modelo
 ├── spain_ai.py       # radar + briefing con `claude -p`, corre en el mini
 ├── audio_ai.py       # resumen en audio por pestaña: `claude -p` + ElevenLabs, en el mini
-├── polls.py          # encuestas
 ├── markets.py        # Polymarket: selección automática (Main + España)
 ├── portadas.py       # titular de apertura de cada periódico
 ├── nightly.py        # CLI nocturno (dev local)
@@ -198,7 +213,7 @@ readerme/
 ├── app.py            # entry point para Vercel (re-exporta server.app)
 ├── storage.py        # adaptador Redis (prod) / filesystem (dev)
 ├── read_store.py     # adaptador KV (prod) / JSON local (dev)
-├── templates/        # portadas, index, espana, thinktanks, papers, _markets (macro)
+├── templates/        # portadas, index, espana, thinktanks, papers, ia; macros _nav, _markets, _audio
 ├── static/           # style.css, portadas.js, markets.js, share.js, read.js, home.js
 ├── ops/              # plist de launchd del mini
 ├── data/             # feeds.json + profile.json (config); outputs en Redis
@@ -216,6 +231,7 @@ readerme/
 | `/espana` | GET | España |
 | `/thinktanks` | GET | Thinktanks |
 | `/papers` | GET | Papers |
+| `/ia` | GET | IA |
 | `/audio/<nombre>` | GET | mp3 del resumen de una pestaña (admite rangos) |
 | `/api/store/<nombre>` | GET/PUT/DELETE | Ficheros para el mini, con `CRON_SECRET` (Vercel no deja bajar las claves de Redis) |
 | `/api/read` | POST | Marcar URL como leída (KV ledger) |

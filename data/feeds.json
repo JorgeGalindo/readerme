@@ -44,13 +44,19 @@
   {"site_name": "Fedea", "rss_url": "https://fedea.net/feed/", "tag": "thinktank", "subtag": "spain"},
   {"site_name": "Progress Ireland", "rss_url": "https://progressireland.substack.com/feed", "tag": "thinktank", "subtag": "abundance"},
   {"site_name": "Abundance Institute", "rss_url": "https://abundance.institute/articles/feed", "tag": "thinktank", "subtag": "abundance"},
-  {"site_name": "Center for Growth and Opportunity", "rss_url": "https://www.thecgo.org/news/feed/", "tag": "thinktank", "subtag": "abundance"},
-  {"site_name": "Tony Blair Institute", "rss_url": "https://institute.global/sitemap.xml", "tag": "thinktank", "subtag": "classic", "feed_type": "sitemap_tbi"},
+  {"site_name": "Tony Blair Institute", "rss_url": "https://institute.global/insights", "tag": "thinktank", "subtag": "classic", "feed_type": "cards", "path": "/insights/"},
   {"site_name": "European Policy Centre", "rss_url": "https://www.epc.eu/publications/", "tag": "thinktank", "subtag": "classic", "feed_type": "scrape_epc"},
 
   {"site_name": "NBER – Education", "rss_url": "https://back.nber.org/rss/newed.xml", "tag": "papers"},
   {"site_name": "NBER – Children", "rss_url": "https://back.nber.org/rss/newch.xml", "tag": "papers"},
   {"site_name": "NBER – Political Economy", "rss_url": "https://back.nber.org/rss/newpe.xml", "tag": "papers"},
   {"site_name": "VoxEU / CEPR", "rss_url": "https://cepr.org/rss/vox-content", "tag": "papers"},
-  {"site_name": "Banco de España – Publicaciones", "rss_url": "https://www.bde.es/wbe/es/inicio/rss/rss-estudios-publicaciones/", "tag": "papers"}
+  {"site_name": "Banco de España – Publicaciones", "rss_url": "https://www.bde.es/wbe/es/inicio/rss/rss-estudios-publicaciones/", "tag": "papers"},
+
+  {"site_name": "OpenAI", "rss_url": "https://openai.com/news/rss.xml", "tag": "ia", "exclude": ["/business/", "/policies/"]},
+  {"site_name": "Anthropic", "rss_url": "https://www.anthropic.com/", "tag": "ia", "feed_type": "anthropic"},
+  {"site_name": "METR", "rss_url": "https://metr.org/feed.xml", "tag": "ia"},
+  {"site_name": "Epoch AI", "rss_url": "https://epoch.ai/atom.xml", "tag": "ia"},
+  {"site_name": "AI Security Institute", "rss_url": "https://www.aisi.gov.uk/blog", "tag": "ia", "feed_type": "cards", "path": "/blog/"},
+  {"site_name": "Google DeepMind", "rss_url": "https://deepmind.google/blog/rss.xml", "tag": "ia"}
 ]

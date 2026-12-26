@@ -74,9 +74,7 @@ def main():
         cmd_curate(args)
     elif args.command == "curate-spain":
         from spain import curate_spain
-        from polls import fetch_and_process
         curate_spain()
-        fetch_and_process()
     elif args.command == "serve":
         cmd_serve(args)
     elif args.command == "run":
