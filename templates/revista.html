@@ -1,0 +1,42 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>readerme — {{ page.title if page and page.id != 'sumario' else 'revista' }}</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Literata:ital,opsz,wght@0,7..72,400;0,7..72,700;1,7..72,400;1,7..72,700&family=Newsreader:ital,opsz,wght@0,6..72,400;0,6..72,500;1,6..72,400&family=Roboto+Mono:ital,wght@0,300;0,400;0,500;0,600;0,700;1,400&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="/static/style.css">
+  <link rel="stylesheet" href="/static/revista.css">
+</head>
+{# No home.js here, unlike in the other tabs: it goes back to Portadas when the
+   app is reopened or the page is restored from the history, and this one is for
+   long reading, with a swipe back from an article to the contents. #}
+{% from '_nav.html' import page_nav %}
+<body>
+  <header>
+    <h1>readerme <span class="meta">{{ (issue.title or '').split(' · ')[0] }}</span></h1>
+    {{ page_nav('revista') }}
+  </header>
+
+  <main class="revista">
+    {% if not page %}
+    <div class="empty"><p>Todavía no hay ningún número.</p></div>
+    {% else %}
+    {% if page.id == 'sumario' %}
+    <img class="portada-revista" src="{{ issue.cover.src }}" width="{{ issue.cover.width }}" height="{{ issue.cover.height }}" alt="Portada de {{ issue.title }}">
+    {% endif %}
+    <article class="{{ page.class }}" lang="{{ page.lang }}">{{ page.html | safe }}</article>
+    <nav class="revista-pie">
+      {% if page.id == 'sumario' %}
+      {% for p in loose %}<a href="/revista/{{ p.id }}">{{ p.title }}</a>{% endfor %}
+      {% else %}
+      <a href="/revista">Sumario</a>
+      {% if following %}<a class="siguiente" href="/revista/{{ following.id }}" lang="{{ following.lang }}">{{ following.title }} &rarr;</a>{% endif %}
+      {% endif %}
+    </nav>
+    {% endif %}
+  </main>
+</body>
+</html>

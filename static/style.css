@@ -117,10 +117,10 @@ header .meta {
   color: var(--text);
 }
 
-/* The six tabs fit in one row on a phone. */
+/* The seven tabs fit in one row on a phone, from 360 px wide. */
 @media (max-width: 480px) {
-  .page-nav { column-gap: 8px; justify-content: space-between; }
-  .page-nav a { font-size: 0.8rem; }
+  .page-nav { column-gap: 5px; justify-content: space-between; }
+  .page-nav a { font-size: clamp(0.65rem, 2.9vw, 0.8rem); }
 }
 
 /* Portadas: one linked headline per newspaper. */

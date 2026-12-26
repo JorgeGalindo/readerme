@@ -14,10 +14,11 @@ import hmac
 import io
 import re
 
-from flask import Flask, render_template, request, jsonify, send_file, abort, Response
+from flask import Flask, render_template, request, jsonify, send_file, abort, redirect, make_response, Response
 
 import markets
 import read_store
+import revista
 import rss
 import storage
 import portadas
@@ -220,6 +221,47 @@ def ia():
                            has_items=bool(data.get("articles")))
 
 
+# Whole articles by other people: out of the search engines, and nothing that
+# comes inside one can run or load anything from elsewhere.
+MAGAZINE_HEADERS = {
+    "X-Robots-Tag": "noindex",
+    "Content-Security-Policy": "default-src 'none'; img-src 'self'; font-src https://fonts.gstatic.com; "
+                               "style-src 'self' https://fonts.googleapis.com",
+}
+
+
+@app.route("/revista")
+@app.route("/revista/<page_id>")
+def magazine(page_id: str = "sumario"):
+    """The current issue: cover and contents, or one of its pages."""
+    issue = revista.load()
+    pages = {p["id"]: p for p in issue.get("pages", [])}
+    page = pages.get(page_id)
+    if not page and page_id != "sumario":
+        return redirect("/revista")  # a page of an earlier issue
+    contents = pages.pop("sumario", {}).get("html", "")
+    pages.pop("guarda", None)  # the endpaper says what the cover says
+    order = list(pages.values())
+    at = order.index(page) if page in order else len(order)
+    response = make_response(render_template(
+        "revista.html", issue=issue, page=page, following=order[at + 1] if at + 1 < len(order) else None,
+        loose=[p for p in order if f'"/revista/{p["id"]}"' not in contents]))
+    response.headers.update(MAGAZINE_HEADERS)
+    return response
+
+
+@app.route("/revista/img/<name>")
+def magazine_image(name: str):
+    """An image of the issue. It is named after its content, so it never changes."""
+    data = storage.read_bytes(revista.FOLDER + name) if re.fullmatch(r"[0-9a-f]{16}\.(jpg|png)", name) else None
+    if data is None:
+        abort(404)
+    response = Response(data, mimetype="image/png" if name.endswith("png") else "image/jpeg")
+    response.headers.update(MAGAZINE_HEADERS)
+    response.headers["Cache-Control"] = "public, max-age=31536000, s-maxage=31536000, immutable"
+    return response
+
+
 @app.route("/api/read", methods=["POST"])
 def api_read_mark():
     """Mark an item as read so it disappears from feeds permanently."""
@@ -255,7 +297,7 @@ def _cron_authorized() -> bool:
     return request.headers.get("Authorization", "") == f"Bearer {expected}"
 
 
-STORE_NAME = re.compile(r"^(audio/)?[a-z0-9_.-]+\.(json|mp3)$")
+STORE_NAME = re.compile(r"^((audio|revista)/)?[a-z0-9_.-]+\.(json|mp3|jpg|png)$")
 
 
 @app.route("/api/store/<path:name>", methods=["GET", "PUT", "DELETE"])

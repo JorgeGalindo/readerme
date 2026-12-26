@@ -1,0 +1,82 @@
+/* The magazine «Viernes» as a web page: the look of its EPUB (estilo.css in the
+   private repo viernes) with the colours of readerme, light and dark. */
+
+.revista { font-family: "Literata", Georgia, serif; font-weight: 400; font-size: 1.125rem; line-height: 1.6;
+  padding-bottom: calc(64px + env(safe-area-inset-bottom)); }
+.revista article { overflow-wrap: break-word; }
+.revista img { display: block; max-width: 100%; height: auto; }
+.revista a { color: inherit; }
+
+.portada-revista { width: 440px; margin: 0 auto 32px; }
+
+/* Plates: each article opens with one, which carries its title and author. */
+.revista .lamina { margin: 0 0 32px; font-size: 1rem; line-height: 0; }
+.revista .lamina img { width: 100%; margin: 0 auto; }
+
+/* Text */
+.revista p { text-indent: 1.4em; }
+.revista .primero, .revista .sigue, .revista blockquote p, .revista li p, .revista .propio p, .revista .sumario p, .revista .notas p,
+.revista .corte, .revista .fuente, .revista .aviso, .revista .formula, .revista .video { text-indent: 0; }
+.revista p a, .revista li a { text-decoration: underline; text-decoration-color: var(--text-secondary); text-decoration-thickness: 1px; text-underline-offset: 3px; }
+.revista em em, .revista h3 em, .revista figcaption em { font-style: normal; }
+.revista .capital { float: left; width: 4.4em; height: 4.4em; margin: 0.3em 0.7em 0 0; }  /* three lines */
+.revista .versal, .revista .capital + a, .revista .capital + em, .revista .capital + strong { font-variant: small-caps; letter-spacing: 0.04em; }
+
+.revista h1, .revista h2, .revista h3 { font-family: "Newsreader", Georgia, serif; font-weight: 400; text-wrap: balance; }
+.revista h1 { font-size: 2.2rem; line-height: 1.1; text-align: center; margin: 8px 0 28px; }
+.revista h2 { font-size: 1.6rem; line-height: 1.2; text-align: center; margin: 1.9em 0 0.8em; }
+.revista h3 { font-size: 1.3rem; line-height: 1.25; font-style: italic; margin: 1.5em 0 0.5em; }
+.revista h2 strong, .revista h3 strong { font-weight: 400; }
+.revista .corte { text-align: center; margin: 1.3em 0; font-size: 1.2em; }
+.revista ul, .revista ol { margin: 0.8em 0; padding-left: 1.5em; }
+.revista li { margin: 0.4em 0; }
+.revista blockquote { margin: 1em 0 1em 1.5em; }
+.revista blockquote p { margin-bottom: 0.5em; }
+.revista .tuit { border-left: 3px solid var(--border); margin-left: 0; padding-left: 1em; }
+.revista .destacado { font-family: "Newsreader", Georgia, serif; font-size: 1.45rem; line-height: 1.3; text-align: center; margin: 1.4em 0.5em; }
+.revista .firma { font-style: italic; }
+.revista .formula, .revista .video { text-align: center; margin: 0.8em 0; }
+.revista pre { font-family: "Roboto Mono", monospace; font-size: 0.8em; white-space: pre-wrap; margin: 1em 0; }
+.revista table { display: block; overflow-x: auto; font-size: 0.82em; line-height: 1.4; border-collapse: collapse; margin: 1.4em 0; }
+.revista td, .revista th { border-bottom: 1px solid var(--border); padding: 0.3em 0.6em 0.3em 0; text-align: left; vertical-align: top; }
+
+.revista figure { margin: 1.6em 0; }
+.revista figure img { width: 100%; }
+.revista figure img.media { width: 62%; margin: 0 auto; }
+.revista figcaption { font-size: 0.85em; line-height: 1.4; font-style: italic; text-align: center; color: var(--text-secondary); margin: 0.6em 0.5em 0; }
+
+/* Notes and source */
+.revista sup { font-size: 0.7em; line-height: 0; }
+.revista p .nota { position: relative; text-decoration: none; padding: 0 0.1em; color: var(--accent); }
+.revista .nota::after { content: ""; position: absolute; inset: -12px -10px; }  /* easier to tap */
+.revista .notas { margin-top: 2em; padding-top: 1.2em; border-top: 1px solid var(--border); font-size: 0.86em; }
+.revista .notas p { margin-bottom: 0.6em; }
+.revista .rotulo { font-variant: small-caps; letter-spacing: 0.06em; text-align: center; }
+.revista p .vuelta { font-weight: 700; text-decoration: none; padding-right: 0.25em; color: var(--accent); }
+.revista .fuente { font-family: "Newsreader", Georgia, serif; font-style: italic; font-size: 1.05em; text-align: center; margin: 1.8em 0 0.6em; }
+.revista .aviso { font-size: 0.84em; text-align: center; color: var(--text-secondary); }
+
+/* Contents, and the pages of the magazine itself */
+.revista .entrada { font-family: "Newsreader", Georgia, serif; font-size: 1.45rem; line-height: 1.2; margin-top: 1.1em; text-wrap: balance; }
+.revista .entrada a { display: block; text-decoration: none; }
+.revista .sobre { font-size: 0.92rem; line-height: 1.45; color: var(--text-secondary); margin-top: 0.25em; }
+.revista .propio p { margin-bottom: 0.8em; }
+.revista .propio .fuente { margin: 0.2em 0 1.4em; font-size: 1em; text-align: left; }
+.revista .breves h2 { text-align: left; margin: 1.6em 0 0.4em; font-size: 1.45rem; }
+.revista .creditos p { font-size: 0.9em; }
+
+.revista-pie { display: flex; justify-content: space-between; gap: 24px; margin-top: 48px; padding-top: 20px;
+  border-top: 1px solid var(--border); font-family: "Newsreader", Georgia, serif; font-size: 1.15rem; line-height: 1.3; }
+.revista-pie a { text-decoration: none; padding: 8px 0; }
+.revista-pie .siguiente { text-align: right; }
+
+@media (max-width: 640px) {
+  .portada-revista { width: 100%; }
+  .revista .lamina { margin-inline: -24px; }  /* to the edges of the screen */
+}
+
+@media (min-width: 641px) {
+  .revista { font-size: 1.25rem; }
+  /* 3:4, and whole in the window under the tab bar: the title is at the bottom */
+  .revista .lamina img { width: min(100%, max(315px, 75vh - 142px)); width: min(100%, max(315px, 75svh - 142px)); }
+}
