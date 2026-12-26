@@ -1,5 +1,6 @@
 import json
 import unittest
+from datetime import datetime, timedelta, timezone
 from unittest.mock import patch
 
 from bs4 import BeautifulSoup
@@ -124,6 +125,17 @@ class ReportTests(SourceTestCase):
             result = server.app.test_client().get("/api/nightly/curate?only=ia").json
         self.assertEqual([s["step"] for s in result["steps"]], ["ia"])
         self.assertEqual(written["sources.json"]["sources"], {"METR": "error: timeout"})
+
+
+class IaWindowTests(unittest.TestCase):
+    def test_keeps_the_last_30_days(self):
+        def item(days):
+            day = datetime.now(timezone.utc) - timedelta(days=days)
+            return {"title": f"Hace {days}", "source_url": f"https://x.org/{days}", "site_name": "Anthropic",
+                    "kind": "", "summary": "", "published_date": day.isoformat()}
+        with patch.object(ia, "fetch_latest_by_tag", return_value=[item(1), item(29), item(31)]), \
+             patch.object(ia.read_store, "load", return_value={}), patch.object(ia.storage, "write_json"):
+            self.assertEqual([a["title"] for a in ia.curate_ia()["articles"]], ["Hace 1", "Hace 29"])
 
 
 class IaPageTests(unittest.TestCase):

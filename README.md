@@ -70,7 +70,7 @@ Las funciones corren en París (`cdg1`, en `vercel.json`): más cerca de los per
 ### España (`/espana`)
 - **Briefing de hoy**: texto de 250-350 palabras escrito en el mini (mercados y noticias). Solo aparece si es del ciclo de hoy.
 - **Mercados**: los seis eventos de Polymarket sobre España con más volumen.
-- **Lo que se dice fuera**: Economist, FT, Politico Europe, Guardian (filtro España).
+- **Lo que se dice fuera**: Economist, FT, Politico Europe (por Google News, con España en el titular), Guardian (filtro España).
 - **Radar de riesgo político**: diez noticias de medios españoles. Con el mini, elegidas por Claude con una frase orientada a riesgo político; sin él, el último titular de cada medio por turnos, con un aviso.
 
 ### Thinktanks (`/thinktanks`)
@@ -83,7 +83,7 @@ Las funciones corren en París (`cdg1`, en `vercel.json`): más cerca de los per
 - NBER (Education / Children / Political Economy), Banco de España, VoxEU/CEPR. Lista cronológica por fuente, sin scoring. IZA se quitó en noviembre de 2026: llegaba por politepol.com, que ya no existe, y IZA no tiene RSS propio.
 
 ### IA (`/ia`)
-- Lo que publican los laboratorios y quienes los miden o evalúan, una sección por fuente en el orden de `feeds.json` y las 15 últimas de cada una: OpenAI, Anthropic, METR, Epoch AI, AI Security Institute (Reino Unido) y Google DeepMind.
+- Lo que publican los laboratorios y quienes los miden o evalúan, una sección por fuente en el orden de `feeds.json`, con todo lo de los últimos 30 días: OpenAI, Anthropic, METR, Epoch AI, AI Security Institute (Reino Unido) y Google DeepMind.
 - **OpenAI**: su RSS sin los casos de clientes ni los cursos (`"exclude": ["/business/", "/policies/"]`), que en diciembre de 2026 eran un tercio de lo que publica.
 - **Anthropic** no tiene RSS. `rss.py` lee el JSON que traen sus páginas de noticias, investigación, Institute e ingeniería (`feed_type: anthropic`); ahí salen también los informes del Economic Index.
 - **AI Security Institute** tampoco: se lee la página de su blog (`feed_type: cards`).

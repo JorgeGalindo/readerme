@@ -24,7 +24,10 @@ RADAR_SIZE = 10
 FEEDS_INTL = {
     "The Economist": "https://www.economist.com/europe/rss.xml",
     "Financial Times": "https://www.ft.com/spain?format=rss",
-    "Politico Europe": "https://www.politico.eu/feed/",
+    # politico.eu answers 403 to anything but a browser
+    "Politico Europe": "https://news.google.com/rss/search?q=site:politico.eu+(intitle:Spain+OR+intitle:Spanish"
+                       "+OR+intitle:Madrid+OR+intitle:S%C3%A1nchez+OR+intitle:Catalan)+-intitle:Newsletters+when:14d"
+                       "&hl=en-GB&gl=GB&ceid=GB:en",
     "The Guardian Europe": "https://www.theguardian.com/world/europe-news/rss",
 }
 
@@ -129,10 +132,13 @@ def fetch_intl_spain() -> list[dict]:
 
     for source, url in FEEDS_INTL.items():
         print(f"  Fetching {source}...")
-        xml = _fetch_feed(url)
-        if not xml:
-            continue
-        items = _parse_rss(xml, source)
+        if url.startswith("https://news.google.com/"):
+            found = rss._fetch_articles({"site_name": source, "rss_url": url, "feed_type": "google_news"})
+            items = [{"title": a["title"], "link": a["source_url"], "author": "", "summary": "",
+                      "date": a["published_date"], "source": source} for a in found]
+        else:
+            xml = _fetch_feed(url)
+            items = _parse_rss(xml, source) if xml else []
 
         for item in items:
             if item["link"] in seen:

@@ -57,7 +57,7 @@
         <p class="source-reason">
           <span class="src-label" data-source="{{ a.source }}">{{ a.source }}</span>
           {% if a.author %} &middot; {{ a.author }}{% endif %}
-          &middot; <span class="reason">{{ a.risk_summary }}</span>
+          {% if a.risk_summary %}&middot; <span class="reason">{{ a.risk_summary }}</span>{% endif %}
         </p>
       </article>
       {% endfor %}
@@ -80,7 +80,7 @@
         <p class="source-reason">
           <span class="src-label" data-source="{{ a.source }}">{{ a.source }}</span>
           {% if a.author %} &middot; {{ a.author }}{% endif %}
-          &middot; <span class="reason">{{ a.risk_summary }}</span>
+          {% if a.risk_summary %}&middot; <span class="reason">{{ a.risk_summary }}</span>{% endif %}
         </p>
       </article>
       {% endfor %}
