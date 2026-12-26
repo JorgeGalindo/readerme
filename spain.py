@@ -47,15 +47,20 @@ NS = {
 }
 
 
-def _fetch_feed(url: str) -> str:
-    """Fetch raw XML from a feed URL."""
+def _fetch_feed(source: str, url: str) -> list[dict]:
+    """Items of one feed; what it gave is noted in rss.report."""
     try:
         resp = httpx.get(url, headers={"User-Agent": "Mozilla/5.0"}, timeout=20, follow_redirects=True)
         resp.raise_for_status()
-        return resp.text
     except Exception as e:
-        rss.failed(url, e)
-        return ""
+        rss.failed(source, e)
+        return []
+    items = (_parse_atom if "elconfidencial" in url else _parse_rss)(resp.text, source)
+    if items:
+        rss.report[source] = f"{len(items)} items"
+    else:
+        rss.failed(source, "empty feed")
+    return items
 
 
 def _parse_rss(xml_text: str, source_name: str) -> list[dict]:
@@ -137,8 +142,7 @@ def fetch_intl_spain() -> list[dict]:
             items = [{"title": a["title"], "link": a["source_url"], "author": "", "summary": "",
                       "date": a["published_date"], "source": source} for a in found]
         else:
-            xml = _fetch_feed(url)
-            items = _parse_rss(xml, source) if xml else []
+            items = _fetch_feed(source, url)
 
         for item in items:
             if item["link"] in seen:
@@ -172,16 +176,7 @@ def fetch_spanish_media() -> list[dict]:
     all_articles = []
     for source, url in FEEDS_ES.items():
         print(f"  Fetching {source}...")
-        xml = _fetch_feed(url)
-        if not xml:
-            continue
-
-        if "elconfidencial" in url:
-            items = _parse_atom(xml, source)
-        else:
-            items = _parse_rss(xml, source)
-
-        all_articles.extend(items[:20])  # Max 20 per source
+        all_articles.extend(_fetch_feed(source, url)[:20])  # Max 20 per source
         time.sleep(0.5)
 
     return all_articles

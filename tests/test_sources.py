@@ -8,11 +8,15 @@ from bs4 import BeautifulSoup
 import ia
 import rss
 import server
+import spain
 
 
 class Page:
     def __init__(self, text):
         self.text = text
+
+    def raise_for_status(self):
+        pass
 
 
 def next_page(*articles):
@@ -91,6 +95,15 @@ class AnthropicTests(SourceTestCase):
         got = self.fetch({"news": next_page(article("uno", "2026-12-20"))})
         self.assertEqual(len(got), 1)
         self.assertEqual(rss.report["Anthropic /research"], "error: 404 Not Found")
+
+
+class SpainReportTests(SourceTestCase):
+    def test_each_newspaper_leaves_a_trace(self):
+        with patch.object(spain.httpx, "get", return_value=Page(ReportTests.FEED)):
+            self.assertEqual(len(spain._fetch_feed("El Mundo", "https://e/rss")), 2)
+        with patch.object(spain.httpx, "get", side_effect=RuntimeError("403 Forbidden")):
+            self.assertEqual(spain._fetch_feed("The Guardian", "https://g/rss"), [])
+        self.assertEqual(rss.report, {"El Mundo": "2 items", "The Guardian": "error: 403 Forbidden"})
 
 
 class ReportTests(SourceTestCase):
