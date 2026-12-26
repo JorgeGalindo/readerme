@@ -9,6 +9,7 @@ import ia
 import rss
 import server
 import spain
+import substack
 
 
 class Page:
@@ -104,6 +105,82 @@ class SpainReportTests(SourceTestCase):
         with patch.object(spain.httpx, "get", side_effect=RuntimeError("403 Forbidden")):
             self.assertEqual(spain._fetch_feed("The Guardian", "https://g/rss"), [])
         self.assertEqual(rss.report, {"El Mundo": "2 items", "The Guardian": "error: 403 Forbidden"})
+
+
+def feed(*items):
+    """An RSS feed from (id, age in days or None) pairs, newest first."""
+    now = datetime.now(timezone.utc)
+    return Page("<rss><channel>" + "".join(
+        f"<item><title>Post {guid}</title><link>https://a.blog/p/{guid}</link><guid>{guid}</guid>"
+        + (f"<pubDate>{(now - timedelta(days=age)).strftime('%a, %d %b %Y %H:%M:%S GMT')}</pubDate>" if age is not None else "")
+        + "</item>" for guid, age in items) + "</channel></rss>")
+
+
+class NewItemsTests(SourceTestCase):
+    def new(self, page, last):
+        with patch.object(rss, "_get", return_value=page):
+            items, top = rss._fetch_one("https://a.blog/feed", "Autor", last)
+        return [a["id"] for a in items], top
+
+    def test_everything_above_the_last_post_seen_whatever_its_date(self):
+        self.assertEqual(self.new(feed(("c", 1), ("b", 20), ("a", 30)), "a"), (["c", "b"], "c"))
+        self.assertEqual(self.new(feed(("c", 1), ("b", 20)), "c"), ([], "c"))
+
+    def test_a_source_just_added_brings_its_last_week_and_not_its_archive(self):
+        self.assertEqual(self.new(feed(("d", 1), ("c", 6), ("b", 8), ("a", 300)), None), (["d", "c"], "d"))
+        self.assertEqual(self.new(feed(("b", 40), ("a", 300)), None), ([], "b"))
+        self.assertEqual(self.new(feed(("b", None), ("a", None)), None), (["b", "a"], "b"))
+
+    def test_a_deleted_post_does_not_bring_the_archive_back(self):
+        self.assertEqual(self.new(feed(("c", 1), ("b", 20), ("a", 30)), "borrado"), (["c"], "c"))
+
+
+class SubscriptionTests(SourceTestCase):
+    LISTED = [{"site_name": "Noahpinion", "rss_url": "https://www.noahpinion.blog/feed", "tag": "main"},
+              {"site_name": "Lab", "rss_url": "https://lab.substack.com/feed", "tag": "ia"},
+              {"site_name": "Diario", "rss_url": "https://diario.es/rss", "tag": "main"}]
+
+    def setUp(self):
+        super().setUp()
+        self.saved = {"feeds.json": self.LISTED}
+        for patcher in (patch.object(rss.storage, "read_json", side_effect=self.saved.get),
+                        patch.object(rss.storage, "write_json", side_effect=self.saved.__setitem__)):
+            patcher.start()
+            self.addCleanup(patcher.stop)
+
+    def profile(self, *publications):
+        page = Page("")
+        page.json = lambda: {"subscriptions": [{"publication": p} for p in publications]}
+        return patch.object(substack.httpx, "get", return_value=page)
+
+    def names(self, tag="main"):
+        return [f["site_name"] for f in rss._feeds(tag)]
+
+    def test_main_adds_the_substacks_he_follows_once_each(self):
+        with self.profile({"name": "Noahpinion", "subdomain": "noahpinion", "custom_domain": "www.noahpinion.blog"},
+                          {"name": "Lab Notes", "subdomain": "lab", "custom_domain": "lab.org"},
+                          {"name": " Slow Boring ", "subdomain": "slowboring", "custom_domain": "www.slowboring.com"},
+                          {"name": "Fetén", "subdomain": "feten", "custom_domain": None}, None):
+            feeds = rss._feeds("main")
+        self.assertEqual([(f["site_name"], f["rss_url"]) for f in feeds[2:]],
+                         [("Slow Boring", "https://www.slowboring.com/feed"),
+                          ("Fetén", "https://feten.substack.com/feed")])
+        self.assertEqual([f["site_name"] for f in feeds[:2]], ["Noahpinion", "Diario"])
+        self.assertEqual(rss.report, {"Substack": "4 subscriptions"})
+
+    def test_without_the_profile_the_last_list_is_used(self):
+        with self.profile({"name": "Fetén", "subdomain": "feten"}):
+            self.names()
+        with patch.object(substack.httpx, "get", side_effect=RuntimeError("403 Forbidden")):
+            self.assertEqual(self.names(), ["Noahpinion", "Diario", "Fetén"])
+        self.assertEqual(rss.report["Substack"], "error: 403 Forbidden")
+        with self.profile():  # a profile that comes empty is a failure too, not eighty farewells
+            self.assertEqual(self.names(), ["Noahpinion", "Diario", "Fetén"])
+
+    def test_the_other_tabs_do_not_ask_substack(self):
+        with patch.object(substack.httpx, "get", side_effect=AssertionError("not needed")):
+            self.assertEqual(self.names("ia"), ["Lab"])
+        self.assertEqual(rss.report, {})
 
 
 class ReportTests(SourceTestCase):

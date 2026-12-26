@@ -1,8 +1,8 @@
 # readerme
 
-Lector personal con seis pestañas (Portadas, Main, España, Thinktanks, Papers, IA) y mercados de predicción.
+Lector personal con siete pestañas (Portadas, Main, España, Thinktanks, Papers, IA, Revista) y mercados de predicción.
 
-Desde noviembre de 2026 nada de lo que corre en Vercel llama a una API de pago. Las partes con IA las hace el Mac mini cada mañana con `claude -p`, que va con la suscripción de Claude, no con créditos de la API: el radar y el briefing de España y, desde diciembre de 2026, un resumen en audio de cada pestaña (menos IA) con voz de ElevenLabs. Si el mini no las hace, las pestañas se actualizan igual, sin radar ni audio. El texto generado del botón Compartir se quitó.
+Desde noviembre de 2026 nada de lo que corre en Vercel llama a una API de pago. Las partes con IA las hace el Mac mini cada mañana con `claude -p`, que va con la suscripción de Claude, no con créditos de la API: el radar y el briefing de España y, desde diciembre de 2026, un resumen en audio de cada pestaña (menos IA y Revista) con voz de ElevenLabs. Si el mini no las hace, las pestañas se actualizan igual, sin radar ni audio. El texto generado del botón Compartir se quitó.
 
 Los datos viven en Redis (Upstash, el mismo del registro de leídos). Hasta el 5 de diciembre de 2026 estaban en Vercel Blob, y el plan Hobby suspendió el almacén por pasarse del cupo: cada petición en frío listaba el almacén entero, que es la operación cara. La web se quedó en blanco hasta el cambio.
 
@@ -11,6 +11,7 @@ Los datos viven en Redis (Upstash, el mismo del registro de leídos). Hasta el 5
 ```
 Vercel, 02:00 UTC (/api/nightly/curate, sin modelos)
   data/feeds.json ─► rss.py ─► curator.py ─► main.json ──────────────► /main
+  perfil de Substack ─► substack.py ─┘ (solo Main)
                             ├► thinktanks.py ─► thinktanks.json ─────► /thinktanks
                             ├► papers.py ─► papers.json ─────────────► /papers
                             └► ia.py ─► ia.json ─────────────────────► /ia
@@ -22,6 +23,9 @@ Mac mini, 07:00 y 09:30 (launchd com.jorge.readerme-ia)
                (radar de 10 noticias con su frase + briefing en texto)
   audio_ai.py: lo nuevo de cada pestaña ─► claude -p (guiones) ─► ElevenLabs
                ─► audio/<pestaña>-<fecha>.mp3 + audio.json ─► reproductor en la pestaña
+
+Mac mini, los viernes (repo privado `viernes`, después de mandar el número al Kindle)
+  revista.py: el EPUB ─► revista.json + revista/<imagen> ────────────► /revista
 
 Al abrir Portadas: /api/portadas/<medio>, una petición por periódico
 ```
@@ -40,7 +44,7 @@ Las funciones corren en París (`cdg1`, en `vercel.json`): más cerca de los per
 
 ### Main (`/main`)
 - **Mercados de predicción**: ocho eventos de Polymarket, dos por tema (geopolítica, economía, elecciones, IA). Ver «Mercados».
-- **Artículos**: orden cronológico. No hay scoring: lo que entra por RSS aparece aquí.
+- **Artículos**: orden cronológico. No hay scoring: lo que entra por RSS aparece aquí, y ahí van todas las suscripciones de Substack de Jorge. Ver «Fuentes».
 - Cada card: el título enlaza **directamente a la fuente original** (sin página intermedia), **Compartir** abre la hoja de compartir del sistema con título y enlace (o los copia si no la hay), **Leído** oculta la card y la apunta en el ledger.
 
 > **Por qué no es standalone en iOS.** Los templates omiten a propósito
@@ -88,9 +92,19 @@ Las funciones corren en París (`cdg1`, en `vercel.json`): más cerca de los per
 - **Anthropic** no tiene RSS. `rss.py` lee el JSON que traen sus páginas de noticias, investigación, Institute e ingeniería (`feed_type: anthropic`); ahí salen también los informes del Economic Index.
 - **AI Security Institute** tampoco: se lee la página de su blog (`feed_type: cards`).
 
+### Revista (`/revista`)
+- El último número de «Viernes», la revista semanal que el mini monta y manda al Kindle (repo privado `viernes`): la portada y el sumario, y una página por artículo con enlace al siguiente. Un número nuevo sustituye al anterior.
+- `revista.py` abre el EPUB y deja en Redis el texto de todas las páginas (`revista.json`) y cada imagen con su huella por nombre (`revista/<sha>.jpg`). Primero suben las imágenes y al final el texto, así que la pestaña enseña siempre un número entero. Lo lanza `viernes.py` cada viernes; a mano: `.venv/bin/python revista.py "<ruta del .epub>"`.
+- Los artículos son de sus autores: el contenido no pasa por este repo, que es público, y las páginas llevan `X-Robots-Tag: noindex` para que no salgan en los buscadores. También llevan una CSP que impide ejecutar o cargar nada que venga dentro de un artículo.
+- No carga `home.js`, que en iOS devuelve a Portadas al reabrir la app y al volver atrás en el historial: aquí se lee largo y se vuelve del artículo al sumario.
+
 ## Fuentes
 
 `data/feeds.json` tiene una línea por fuente. `feed_type` dice cómo se lee: sin él, RSS o Atom; `cards`, una página de listado con una tarjeta por publicación (`path` es el trozo de URL que comparten); `google_news`, el RSS público de Google News limitado a un sitio, para los que rechazan a los servidores; `anthropic` y `scrape_epc`, sus casos propios.
+
+Main lee además todas las suscripciones de Substack de Jorge. Cada noche `substack.py` pide la lista a su perfil público, y una suscripción nueva entra sola, sin tocar `feeds.json`; las que ya están en ese fichero, con cualquiera de sus dos dominios, no se repiten. Si el perfil no responde vale la última lista buena (`substack_subs.json`).
+
+De cada fuente entra lo que haya por encima del último artículo visto. Si ese artículo no está en el feed, porque la fuente es nueva o porque el autor lo borró, entra solo la última semana (`FIRST_DAYS`): lo demás es archivo.
 
 Cada pasada nocturna guarda en `sources.json` qué ha dado cada fuente, también Polymarket: «12 items» o «error: …». Hace falta porque hay sitios que responden a un portátil y rechazan a Vercel, y una fuente que falla allí no se nota en la web. Para verlo:
 
@@ -202,7 +216,8 @@ readerme/
 ├── thinktanks.py     # /thinktanks
 ├── papers.py         # /papers
 ├── ia.py             # /ia
-├── substack.py       # posts de dominio propio -> open.substack.com (Universal Links)
+├── substack.py       # suscripciones de su perfil + posts de dominio propio -> open.substack.com
+├── revista.py        # /revista: el EPUB de «Viernes» → Redis, en el mini
 ├── spain.py          # /espana: RSS y radar sin modelo
 ├── spain_ai.py       # radar + briefing con `claude -p`, corre en el mini
 ├── audio_ai.py       # resumen en audio por pestaña: `claude -p` + ElevenLabs, en el mini
@@ -213,8 +228,8 @@ readerme/
 ├── app.py            # entry point para Vercel (re-exporta server.app)
 ├── storage.py        # adaptador Redis (prod) / filesystem (dev)
 ├── read_store.py     # adaptador KV (prod) / JSON local (dev)
-├── templates/        # portadas, index, espana, thinktanks, papers, ia; macros _nav, _markets, _audio
-├── static/           # style.css, portadas.js, markets.js, share.js, read.js, home.js
+├── templates/        # portadas, index, espana, thinktanks, papers, ia, revista; macros _nav, _markets, _audio
+├── static/           # style.css, revista.css, portadas.js, markets.js, share.js, read.js, home.js
 ├── ops/              # plist de launchd del mini
 ├── data/             # feeds.json + profile.json (config); outputs en Redis
 ├── vercel.json       # región cdg1 + cron (02:00 UTC)
@@ -232,6 +247,8 @@ readerme/
 | `/thinktanks` | GET | Thinktanks |
 | `/papers` | GET | Papers |
 | `/ia` | GET | IA |
+| `/revista`, `/revista/<página>` | GET | Portada y sumario del número de la semana, o una de sus páginas |
+| `/revista/img/<nombre>` | GET | Imagen del número |
 | `/audio/<nombre>` | GET | mp3 del resumen de una pestaña (admite rangos) |
 | `/api/store/<nombre>` | GET/PUT/DELETE | Ficheros para el mini, con `CRON_SECRET` (Vercel no deja bajar las claves de Redis) |
 | `/api/read` | POST | Marcar URL como leída (KV ledger) |

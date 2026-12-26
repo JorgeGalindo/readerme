@@ -1,8 +1,10 @@
 """RSS engine: fetch tagged feeds from feeds.json, return items new since last run.
 
 State (rss_state.json) is one entry per rss_url with the latest seen item id
-(GUID or link, whichever the feed exposes). On each run we walk the feed top-down
-and stop at the first item whose id is in state — everything above is new.
+(GUID or link, whichever the feed exposes). On each run, everything above that
+item is new. If the feed no longer has it, or was never read, its last week is.
+
+Main also reads every Substack that Jorge follows (substack.py).
 """
 
 import hashlib
@@ -10,7 +12,7 @@ import json
 import re
 import time
 from dataclasses import dataclass
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from email.utils import parsedate_to_datetime
 from typing import Optional
 from urllib.parse import urljoin, urlsplit
@@ -56,6 +58,25 @@ def _get(url: str) -> httpx.Response:
 
 def _load_feeds() -> list[dict]:
     return storage.read_json("feeds.json") or []
+
+
+SUBSCRIPTIONS = "substack_subs.json"  # the last list his Substack profile gave
+
+
+def _feeds(tag: str) -> list[dict]:
+    """The sources of a tab: its lines in feeds.json and, in Main, the Substacks
+    he follows that are not there."""
+    feeds = _load_feeds()
+    if tag == "main":
+        try:
+            subs = substack.subscriptions()
+            storage.write_json(SUBSCRIPTIONS, subs)
+            report["Substack"] = f"{len(subs)} subscriptions"
+        except Exception as e:
+            failed("Substack", e)
+            subs = storage.read_json(SUBSCRIPTIONS) or []
+        feeds = feeds + substack.missing(feeds, subs)
+    return [f for f in feeds if f.get("tag") == tag]
 
 
 def _load_state() -> dict:
@@ -192,12 +213,15 @@ def _parse_feed(xml_text: str, site_name: str, rss_url: str) -> list[dict]:
     return articles
 
 
+FIRST_DAYS = 7
+
+
 def _fetch_one(rss_url: str, site_name: str, last_seen_id: Optional[str]) -> tuple[list[dict], str]:
     """Fetch and parse one feed. Returns (new_items, new_last_seen_id).
 
-    new_items = articles encountered before hitting last_seen_id (i.e., everything
-    new since the previous run). If last_seen_id is None or not found, returns all
-    items (first run for this feed).
+    new_items = the articles above last_seen_id. When the feed does not have it
+    (a source just added, or a post its author deleted), the last FIRST_DAYS days:
+    the rest is archive, and Main would show it as if it were news.
     """
     try:
         text = _get(rss_url).text
@@ -211,20 +235,11 @@ def _fetch_one(rss_url: str, site_name: str, last_seen_id: Optional[str]) -> tup
         return [], last_seen_id or ""
     report[site_name] = f"{len(articles)} items"
 
-    new_top_id = articles[0]["id"]
-
-    # First run for this feed: take everything
-    if not last_seen_id:
-        return articles, new_top_id
-
-    # Walk until we hit last_seen_id
-    new_items = []
-    for a in articles:
-        if a["id"] == last_seen_id:
-            break
-        new_items.append(a)
-
-    return new_items, new_top_id
+    ids = [a["id"] for a in articles]
+    if last_seen_id in ids:
+        return articles[:ids.index(last_seen_id)], ids[0]
+    since = (datetime.now(timezone.utc) - timedelta(days=FIRST_DAYS)).isoformat()
+    return [a for a in articles if not a["published_date"] or a["published_date"] >= since], ids[0]
 
 
 def _fetch_articles(feed: dict) -> list[dict]:
@@ -264,7 +279,7 @@ def fetch_latest_by_tag(tag: str, max_per_feed: int = 10, sleep_between: float =
     rather than only deltas-since-last-run. Each item carries the feed's `subtag`
     if defined in feeds.json.
     """
-    feeds = [f for f in _load_feeds() if f.get("tag") == tag]
+    feeds = _feeds(tag)
     out = []
     for f in feeds:
         subtag = f.get("subtag", "")
@@ -397,7 +412,7 @@ def fetch_batch_by_tag(tag: str, sleep_between: float = 0.3) -> RSSBatch:
 
     The returned batch leaves rss_state.json unchanged until commit().
     """
-    feeds = [f for f in _load_feeds() if f.get("tag") == tag]
+    feeds = _feeds(tag)
     state = _load_state()
 
     all_new = []

@@ -22,6 +22,9 @@ The publication id normally comes free from the feed's <webMaster>
 (noahpinion@substack.com -> noahpinion). A handful of feeds put a real contact
 address there instead; for those we read the id off a post page once and cache
 it in substack_pubs.json.
+
+The module also reads which publications Jorge follows, from his public profile:
+Main carries them all, so a new subscription needs no line in feeds.json.
 """
 
 from __future__ import annotations
@@ -35,6 +38,7 @@ import storage
 
 CACHE_NAME = "substack_pubs.json"
 OPEN_HOST = "https://open.substack.com"
+PROFILE = "https://substack.com/api/v1/user/jorgegalindo/public_profile"
 
 _UA = {"User-Agent": "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) "
                      "AppleWebKit/537.36 (KHTML, like Gecko) Chrome/121.0.0.0 Safari/537.36"}
@@ -57,6 +61,33 @@ def _save_cache(cache: dict[str, str]) -> None:
     global _cache
     _cache = cache
     storage.write_json(CACHE_NAME, cache)
+
+
+def subscriptions() -> list[dict]:
+    """The publications he follows, as lines of feeds.json for Main."""
+    r = httpx.get(PROFILE, headers=_UA, timeout=20, follow_redirects=True)
+    r.raise_for_status()
+    out = []
+    for s in r.json()["subscriptions"]:
+        p = s.get("publication") or {}
+        if not p.get("name") or not p.get("subdomain"):
+            continue
+        home = f"{p['subdomain']}.substack.com"
+        out.append({"site_name": p["name"].strip(), "tag": "main", "home": home,
+                    "rss_url": f"https://{p.get('custom_domain') or home}/feed"})
+    if not out:
+        raise ValueError("no subscriptions in the profile")
+    return out
+
+
+def _host(url: str) -> str:
+    return re.sub(r"^(www|newsletter|blog)\.", "", (urlparse(url).hostname or "").lower())
+
+
+def missing(feeds: list[dict], subs: list[dict]) -> list[dict]:
+    """The subscriptions that `feeds` does not have yet, under either of their domains."""
+    known = {_host(f["rss_url"]) for f in feeds}
+    return [s for s in subs if not {_host(s["rss_url"]), s["home"]} & known]
 
 
 def is_substack(soup) -> bool:

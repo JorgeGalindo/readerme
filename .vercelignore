@@ -18,4 +18,6 @@ data/read.json
 data/launchd.log
 data/nightly.log
 data/portadas-audit/
+data/revista.json
+data/revista/
 tests/
