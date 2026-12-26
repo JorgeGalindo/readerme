@@ -202,9 +202,9 @@ def subscription(key: str) -> dict | None:
 
 
 def spanish_voice(key: str) -> tuple[str, float]:
-    """The first of VOICES that is still a voice from Spain. When ElevenLabs
-    retires a voice its id goes on working with another one behind it: Charlotte
-    became an English «Helen» without notice."""
+    """The first of VOICES that is still a voice from Spain. A voice id can
+    end up leading to another voice: Charlotte's now answers as «Helen», an
+    English one."""
     for voice, speed in VOICES:
         r = httpx.get(f"{ELEVEN_API}/v1/voices/{voice}", headers={"xi-api-key": key}, timeout=60)
         if r.status_code in (401, 403):  # the key cannot read voices: trust the list
