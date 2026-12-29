@@ -1,0 +1,41 @@
+{# What Main, Thinktanks, Papers and IA share: a row per article with its marks,
+   the heading of a group and the foot of the page. read.js looks for `.card`,
+   `.bubble-section` and the ids. #}
+{% from '_iconos.html' import leido, compartir %}
+
+{% macro cabecera(title, todo=True) %}
+<div class="section-head">
+  <h2 class="section-title">{{ title }}</h2>
+  {% if todo %}<button class="btn-all" type="button" onclick="markSection(this)">Marcar todo</button>{% endif %}
+</div>
+{% endmacro %}
+
+{% macro fila(title, href, url, source='', note='', share=False) %}
+<article class="card" data-url="{{ url or title }}">
+  <h3 class="card-title">{% if href %}<a href="{{ href }}">{{ title }}</a>{% else %}{{ title }}{% endif %}</h3>
+  {% if note %}<p class="card-note">{{ note }}</p>{% endif %}
+  <div class="card-foot">
+    <p class="card-source">{{ source }}</p>
+    {% if share and url %}<button class="btn-share" type="button" data-title="{{ title }}" data-url="{{ url }}" onclick="shareArticle(this)" aria-label="Compartir">{{ compartir() }}</button>{% endif %}
+    <button class="btn-read" type="button" onclick="markRead(this)" aria-label="Marcar como leído">{{ leido() }}</button>
+  </div>
+</article>
+{% endmacro %}
+
+{% macro vacio(has_items, text) %}
+<div class="empty"><p>{{ 'Todo leído por ahora.' if has_items else text }}</p></div>
+{% endmacro %}
+
+{% macro sin_leer(n) %}<span id="unreadCount">{{ n }}</span> sin leer{% endmacro %}
+
+{% macro pie(updated) %}
+<div id="readEmpty" class="empty" hidden><p>Todo leído por ahora.</p></div>
+<footer>
+  <p>{% if updated %}Actualizado {{ updated }}{% endif %}</p>
+  <button class="reset-link" type="button" onclick="resetRead()">Borrar leídos</button>
+</footer>
+<p id="readStatus" class="read-status" role="status" hidden></p>
+<p id="readUndo" class="read-status" role="status" hidden><span></span><button type="button" onclick="undoSection()">Deshacer</button></p>
+<script src="/static/read.js"></script>
+<script src="/static/home.js"></script>
+{% endmacro %}

@@ -1,0 +1,36 @@
+<!DOCTYPE html>
+{# The skeleton of every tab; each one sets `active` and fills the blocks.
+
+   No apple-mobile-web-app-capable on purpose, and the manifest says "browser":
+   in standalone mode iOS traps outbound links in an embedded web view, so
+   Universal Links never open the source app (Substack et al). Running in Safari
+   is what makes those links work. #}
+{% from '_nav.html' import page_nav %}
+{% from '_iconos.html' import calderon %}
+<html lang="es">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>{% block title %}readerme{% endblock %}</title>
+  <meta name="theme-color" content="#f8f5ee" media="(prefers-color-scheme: light)">
+  <meta name="theme-color" content="#000000" media="(prefers-color-scheme: dark)">
+  <meta name="apple-mobile-web-app-title" content="readerme">
+  <link rel="icon" type="image/svg+xml" href="/static/icono.svg">
+  <link rel="apple-touch-icon" href="/static/icono-180.png">
+  <link rel="manifest" href="/static/readerme.webmanifest">
+  <link rel="preload" href="/static/letras/dm-mono-400.woff2" as="font" type="font/woff2" crossorigin>
+  <link rel="stylesheet" href="/static/style.css">
+  {% block head %}{% endblock %}
+</head>
+<body>
+  <header>
+    <h1 class="marca"><a href="/">{{ calderon() }}<span>reader<b>me</b></span></a></h1>
+    <div class="meta">{% block meta %}{% endblock %}</div>
+  </header>
+  {{ page_nav(active) }}
+  <main{% if main_class %} class="{{ main_class }}"{% endif %}>
+    {% block main %}{% endblock %}
+  </main>
+  {% block foot %}{% endblock %}
+</body>
+</html>

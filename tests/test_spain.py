@@ -112,7 +112,7 @@ class SpainPageTests(unittest.TestCase):
         rows = [[s.get_text() for s in li.select("span")] for li in page.select(".market-outcome")]
         self.assertEqual(rows, [["Feijóo", "87,5%", "+3,5"], ["Abascal", "<1%", "="]])
         self.assertEqual(page.select_one(".market-title")["href"], "https://polymarket.com/event/x")
-        self.assertIsNotNone(page.select_one("#marketsData"))
+        self.assertIsNone(page.select_one(".market-lines"))  # no history, no lines
 
 
 class ApiFreeServerTests(unittest.TestCase):

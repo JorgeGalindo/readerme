@@ -1,61 +1,19 @@
-<!DOCTYPE html>
-<html lang="es">
-<head>
-  <meta charset="UTF-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  {# No apple-mobile-web-app-capable on purpose: standalone mode traps outbound
-     links in an embedded web view, so Universal Links never open the source app
-     (Substack et al). Running in Safari is what makes those links work. #}
-  <title>readerme — papers</title>
-  <link rel="preconnect" href="https://fonts.googleapis.com">
-  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-  <link href="https://fonts.googleapis.com/css2?family=Roboto+Mono:ital,wght@0,300;0,400;0,500;0,600;0,700;1,400&display=swap" rel="stylesheet">
-  <link rel="stylesheet" href="/static/style.css">
-</head>
-{% from '_nav.html' import page_nav %}
+{% extends '_base.html' %}
+{% set active = 'papers' %}
 {% from '_audio.html' import audio_block %}
-<body>
-  <header>
-    <h1>readerme <span class="meta">{{ generated_at }} &middot; <a href="#" class="reset-link" onclick="event.preventDefault(); resetRead()">borrar leídos</a></span></h1>
-    {{ page_nav('papers') }}
-    <p id="readStatus" class="read-status" role="status" hidden></p>
-  </header>
-
-  <main>
-    {{ audio_block(audio) }}
-    {% if not by_source %}
-    <div class="empty">
-      <p>{{ 'Todo leído por ahora.' if has_items else 'No hay papers todavía.' }}</p>
-    </div>
-    {% endif %}
-
-    {% for source, articles in by_source.items() %}
-    <section class="bubble-section">
-      <h2 class="section-title">{{ source }}</h2>
-      {% for a in articles %}
-      <article class="card bubble-card" data-url="{{ a.url }}">
-        <h2>
-          <a href="{{ a.app_url or a.url }}">{{ a.title }}</a>
-        </h2>
-        <p class="source-reason">
-          {% if a.author %}{{ a.author }}{% endif %}
-          {% if a.summary %}{% if a.author %} &middot; {% endif %}<span class="reason">{{ a.summary[:200] }}</span>{% endif %}
-        </p>
-        <div class="card-actions top-actions">
-          <button class="btn-read" onclick="markRead(this)">Leído</button>
-        </div>
-      </article>
-      {% endfor %}
-    </section>
-    {% endfor %}
-    <div id="readEmpty" class="empty" hidden><p>Todo leído por ahora.</p></div>
-  </main>
-
-  <footer>
-    <p>readerme &middot; papers RSS</p>
-  </footer>
-
-  <script src="/static/read.js"></script>
-  <script src="/static/home.js"></script>
-</body>
-</html>
+{% from '_lista.html' import cabecera, fila, vacio, sin_leer, pie %}
+{% block title %}readerme — papers{% endblock %}
+{% block meta %}{{ sin_leer(total) }}{% endblock %}
+{% block main %}
+{{ audio_block(audio) }}
+{% if not by_source %}{{ vacio(has_items, 'No hay papers todavía.') }}{% endif %}
+{% for source, articles in by_source.items() %}
+<section class="bubble-section">
+  {{ cabecera(source) }}
+  {% for a in articles %}
+  {{ fila(a.title, a.app_url or a.url, a.url, a.author, (a.summary or '') | truncate(180, False, '…')) }}
+  {% endfor %}
+</section>
+{% endfor %}
+{% endblock %}
+{% block foot %}{{ pie(updated) }}{% endblock %}

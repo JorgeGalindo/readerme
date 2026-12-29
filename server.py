@@ -8,6 +8,7 @@ audio_ai.py. The pages only read what the mini left in Redis.
 import os
 import traceback
 from datetime import datetime, timezone
+from itertools import groupby
 from zoneinfo import ZoneInfo
 
 import hmac
@@ -51,16 +52,67 @@ def pp(value) -> str:
     return ("+" if value > 0 else "−") + _es_number(abs(value))
 
 
-def _stamp(iso: str) -> str:
-    if not iso:
-        return ""
-    try:
-        return datetime.fromisoformat(iso).strftime("%d %b %Y, %H:%M")
-    except ValueError:
-        return ""
-
-
 MADRID = ZoneInfo("Europe/Madrid")
+DAYS = "lunes martes miércoles jueves viernes sábado domingo".split()
+MONTHS = "ene feb mar abr may jun jul ago sep oct nov dic".split()
+
+
+def _madrid(iso) -> datetime | None:
+    try:
+        at = datetime.fromisoformat(iso)
+    except (TypeError, ValueError):
+        return None
+    return (at if at.tzinfo else at.replace(tzinfo=timezone.utc)).astimezone(MADRID)
+
+
+@app.template_filter("dia")
+def day_label(iso, now: datetime | None = None) -> str:
+    """The Madrid day of a date: «hoy», «ayer», «domingo, 27 dic»; «» without one."""
+    at = _madrid(iso)
+    if not at:
+        return ""
+    ago = ((now or datetime.now(timezone.utc)).astimezone(MADRID).date() - at.date()).days
+    return {0: "hoy", 1: "ayer"}.get(ago) or f"{DAYS[at.weekday()]}, {at.day} {MONTHS[at.month - 1]}"
+
+
+def _updated(iso) -> str:
+    """«hoy a las 3:08», «el domingo, 27 dic, a las 3:08»."""
+    at, day = _madrid(iso), day_label(iso)
+    if not at:
+        return ""
+    return f"{day if day in ('hoy', 'ayer') else f'el {day},'} a las {at.hour}:{at:%M}"
+
+
+ENGLISH_DATE = re.compile(r"(January|February|March|April|May|June|July|August|September|October|November|December) "
+                          r"(\d{1,2})(?:, (\d{4}))?")
+ENGLISH_MONTHS = ENGLISH_DATE.pattern[1:].split(")")[0].split("|")
+
+
+@app.template_filter("opcion")
+def outcome_label(text) -> str:
+    """Polymarket's dates, shorter: «December 31, 2026» -> «31 dic 2026». A yes/no market has no label."""
+    m = ENGLISH_DATE.fullmatch(text or "")
+    if not m:
+        return text or "Sí"
+    return " ".join(x for x in (m[2], MONTHS[ENGLISH_MONTHS.index(m[1])], m[3]) if x)
+
+
+@app.template_filter("sparks")
+def sparks(event: dict, width: int = 200, height: int = 40) -> list[tuple[int, str]]:
+    """The last month of a market as SVG paths, one per outcome. An outcome with
+    only a few days of history is left out: it would be a stray stroke at the end."""
+    series = [(i, dict(zip(o.get("dates") or [], o.get("prices") or []))) for i, o in enumerate(event["outcomes"])]
+    series = [(i, s) for i, s in series if len(s) >= 5]
+    if not series:
+        return []
+    days = sorted({d for _, s in series for d in s})
+    peak = max(v for _, s in series for v in s.values())
+    top = next(t for t in (10, 20, 40, 60, 100) if peak <= t * 0.95 or t == 100)
+    x = {d: k * width / (len(days) - 1) for k, d in enumerate(days)}
+    return [(i, "M" + "L".join(f"{x[d]:.1f} {1 + (height - 2) * (1 - s[d] / top):.1f}" for d in sorted(s)))
+            for i, s in reversed(series)]  # the most likely one, last: on top
+
+
 AUDIO_LABEL = {"espana": "España", "main": "Main", "thinktanks": "Thinktanks", "papers": "Papers"}
 
 
@@ -112,20 +164,17 @@ def api_front_page(paper_id: str):
 def index():
     data = storage.read_json("main.json")
     if not data:
-        return render_template("index.html", articles=[], markets=[],
-                               generated_at="Run 'python run.py' first", total=0)
+        return render_template("index.html", days=[], markets=[], total=0)
 
-    generated_at = data.get("generated_at", "")
-    if generated_at:
-        dt = datetime.fromisoformat(generated_at)
-        generated_at = dt.strftime("%d %b %Y, %H:%M")
-
+    # Newest first, as they come, under a heading per day.
     articles = read_store.filter_unread(data.get("articles", []))
+    days = [(label or "sin fecha", list(group))
+            for label, group in groupby(articles, key=lambda a: day_label(a.get("published_date")))]
     return render_template(
         "index.html",
-        articles=articles,
+        days=days,
         markets=markets.load("markets_main.json"),
-        generated_at=generated_at,
+        updated=_updated(data.get("generated_at")),
         total=len(articles),
         has_items=bool(data.get("articles")),
         audio=audio_for("main"),
@@ -147,9 +196,8 @@ def espana():
         spanish=spain_data.get("spanish", []),
         radar_source="claude" if fresh_ai else "rss",
         briefing=[p.strip() for p in briefing.split("\n\n") if p.strip()],
-        briefing_at=_stamp(spain_data.get("ai_at", "")) if fresh_ai else "",
         markets=markets.load("markets.json"),
-        generated_at=_stamp(spain_data.get("generated_at", "")),
+        updated=_updated(spain_data.get("generated_at")),
         audio=audio_for("espana"),
     )
 
@@ -158,29 +206,23 @@ def espana():
 def thinktanks():
     tt_data = storage.read_json("thinktanks.json") or {}
 
-    generated_at = tt_data.get("generated_at", "")
-    if generated_at:
-        dt = datetime.fromisoformat(generated_at)
-        generated_at = dt.strftime("%d %b %Y, %H:%M")
-
-    # Group by subtag, then by source. Subtags ordered: classic, spain, abundance.
-    SUBTAG_ORDER = ["classic", "spain", "abundance"]
+    # Group by subtag, in this order; inside, the articles of a source go together.
     SUBTAG_LABEL = {"classic": "Classic", "spain": "España", "abundance": "Abundance"}
-    grouped: dict[str, dict[str, list]] = {}
-    for a in read_store.filter_unread(tt_data.get("articles", [])):
-        sub = a.get("subtag") or "classic"
-        src = a.get("source", "Other")
-        grouped.setdefault(sub, {}).setdefault(src, []).append(a)
-
+    unread = read_store.filter_unread(tt_data.get("articles", []))
     sections = []
-    for sub in SUBTAG_ORDER:
-        if sub in grouped:
-            sections.append({"key": sub, "label": SUBTAG_LABEL[sub], "by_source": grouped[sub]})
+    for sub, label in SUBTAG_LABEL.items():
+        by_source: dict[str, list] = {}
+        for a in unread:
+            if (a.get("subtag") or "classic") == sub:
+                by_source.setdefault(a.get("source", "Other"), []).append(a)
+        if by_source:
+            sections.append({"key": sub, "label": label, "articles": sum(by_source.values(), [])})
 
     return render_template(
         "thinktanks.html",
         sections=sections,
-        generated_at=generated_at,
+        total=sum(len(s["articles"]) for s in sections),
+        updated=_updated(tt_data.get("generated_at")),
         has_items=bool(tt_data.get("articles")),
         audio=audio_for("thinktanks"),
     )
@@ -190,20 +232,19 @@ def thinktanks():
 def papers():
     data = storage.read_json("papers.json")
     if not data:
-        return render_template("papers.html", by_source={}, generated_at="")
-
-    generated_at = data.get("generated_at", "")
-    if generated_at:
-        dt = datetime.fromisoformat(generated_at)
-        generated_at = dt.strftime("%d %b %Y, %H:%M")
+        return render_template("papers.html", by_source={}, total=0)
 
     # Group by source, preserving insertion order from feeds.json.
+    unread = read_store.filter_unread(data.get("articles", []))
     by_source: dict[str, list] = {}
-    for a in read_store.filter_unread(data.get("articles", [])):
-        by_source.setdefault(a.get("source", "Other"), []).append(a)
+    for a in unread:
+        # NBER writes the authors in the title: «Title -- by Ann Lee, Bob Ray».
+        title, _, authors = a.get("title", "").partition(" -- by ")
+        by_source.setdefault(a.get("source", "Other"), []).append(
+            {**a, "title": title, "author": a.get("author") or authors})
 
-    return render_template("papers.html", by_source=by_source,
-                           generated_at=generated_at, has_items=bool(data.get("articles")),
+    return render_template("papers.html", by_source=by_source, total=len(unread),
+                           updated=_updated(data.get("generated_at")), has_items=bool(data.get("articles")),
                            audio=audio_for("papers"))
 
 
@@ -212,12 +253,13 @@ def ia():
     data = storage.read_json("ia.json") or {}
 
     # Group by source, in the order of feeds.json.
+    unread = read_store.filter_unread(data.get("articles", []))
     by_source: dict[str, list] = {}
-    for a in read_store.filter_unread(data.get("articles", [])):
+    for a in unread:
         by_source.setdefault(a["source"], []).append(a)
 
-    return render_template("ia.html", by_source=by_source,
-                           generated_at=_stamp(data.get("generated_at", "")),
+    return render_template("ia.html", by_source=by_source, total=len(unread),
+                           updated=_updated(data.get("generated_at")),
                            has_items=bool(data.get("articles")))
 
 
@@ -225,7 +267,8 @@ def ia():
 # comes inside one can run or load anything from elsewhere.
 MAGAZINE_HEADERS = {
     "X-Robots-Tag": "noindex",
-    "Content-Security-Policy": "default-src 'none'; img-src 'self'; font-src https://fonts.gstatic.com; "
+    "Content-Security-Policy": "default-src 'none'; img-src 'self'; manifest-src 'self'; "
+                               "font-src 'self' https://fonts.gstatic.com; "
                                "style-src 'self' https://fonts.googleapis.com",
 }
 

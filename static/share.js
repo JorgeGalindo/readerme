@@ -1,6 +1,6 @@
-// «Compartir» opens the system share sheet (LinkedIn, X, Mensajes…) with the
-// article's title and link. Where the browser has no share sheet it copies
-// both to the clipboard. No model writes the post any more.
+// The share button opens the system share sheet (LinkedIn, X, Mensajes…) with the
+// article's title and link. Where the browser has no share sheet it copies both
+// to the clipboard and says so in the notice of the page. No model writes the post.
 async function shareArticle(btn) {
   const title = btn.dataset.title || '';
   const url = btn.dataset.url || '';
@@ -14,12 +14,13 @@ async function shareArticle(btn) {
       if (error && error.name === 'AbortError') return;
     }
   }
-  const label = btn.textContent;
+  const notice = document.getElementById('readStatus');
+  const say = (text) => { notice.textContent = text; notice.hidden = !text; };
   try {
     await navigator.clipboard.writeText(title ? title + '\n' + url : url);
-    btn.textContent = 'Enlace copiado';
+    say('Enlace copiado');
   } catch {
-    btn.textContent = 'No se pudo copiar';
+    say('No se pudo copiar');
   }
-  setTimeout(() => { btn.textContent = label; }, 2000);
+  setTimeout(() => say(''), 2000);
 }

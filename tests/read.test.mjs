@@ -15,7 +15,8 @@ async function reader({ urls = ['https://example.com/a', 'https://example.com/b'
   let nextTimer = 0, reloads = 0, request = fetch;
   const cards = urls.map((url) => ({ dataset: { url }, style: {} }));
   const section = { hidden: false, querySelectorAll: () => cards };
-  const ids = { readStatus: { hidden: true, textContent: '' }, readEmpty: { hidden: true }, unreadCount: { textContent: '' } };
+  const undoText = { textContent: '' };
+  const ids = { readStatus: { hidden: true, textContent: '' }, readUndo: { hidden: true, querySelector: () => undoText }, readEmpty: { hidden: true }, unreadCount: { textContent: '' } };
   const listen = (event, fn) => { (listeners[event] ||= []).push(fn); };
   const document = {
     visibilityState: 'visible', addEventListener: listen,
@@ -39,7 +40,10 @@ async function reader({ urls = ['https://example.com/a', 'https://example.com/b'
   });
   await tick();
   return {
-    cards, ids, saved, calls, section,
+    cards, ids, saved, calls, section, undoText, document,
+    markSection: () => window.markSection({ closest: () => section }),
+    undo: () => window.undoSection(),
+    hasTimer: (ms) => [...timers.values()].some((t) => t.ms === ms),
     mark(i = 0) { return window.markRead({ closest: () => cards[i] }); },
     reset: () => window.resetRead(),
     setFetch(fn) { request = fn; },
@@ -210,4 +214,47 @@ test('si solo cabe la cola pendiente, la siguiente página recupera la lectura c
   const restored = await reader({ saved });
   assert.equal(restored.cards[0].style.display, 'none');
   assert.equal(restored.calls.length, 0);
+});
+
+test('«Marcar todo» oculta la sección al momento y solo se manda cuando ya no se puede deshacer', async () => {
+  const r = await reader(); r.markSection();
+  assert.ok(r.cards.every((c) => c.style.display === 'none'));
+  assert.equal(r.section.hidden, true);
+  assert.equal(r.ids.readUndo.hidden, false);
+  assert.equal(r.undoText.textContent, '2 marcados como leídos');
+  assert.deepEqual(r.pending(), {});
+  assert.equal(r.calls.length, 0);
+  await r.timeout(7000);
+  assert.deepEqual(r.calls.map((c) => c.body.url), ['https://example.com/a', 'https://example.com/b']);
+  assert.deepEqual(r.pending(), {});
+  assert.equal(r.ids.readUndo.hidden, true);
+});
+
+test('«Deshacer» devuelve solo lo que ocultó «Marcar todo»', async () => {
+  const r = await reader(); await r.mark(0);
+  r.markSection();
+  assert.equal(r.undoText.textContent, '1 marcado como leído');
+  r.undo();
+  assert.deepEqual(r.cards.map((c) => c.style.display), ['none', '']);
+  assert.equal(r.ids.readUndo.hidden, true);
+  assert.equal(r.hasTimer(7000), false);
+  assert.deepEqual(r.calls.map((c) => c.body.url), ['https://example.com/a']);
+});
+
+test('salir de la página antes de tiempo no pierde lo marcado: queda en cola', async () => {
+  const saved = {};
+  const r = await reader({ saved, fetch: async () => { throw new Error('offline'); } });
+  r.markSection();
+  await r.emit('pagehide');
+  assert.equal(Object.keys(r.pending()).length, 2);
+  const next = await reader({ saved });
+  assert.deepEqual(next.pending(), {});
+  assert.equal(next.calls.length, 2);
+});
+
+test('borrar leídos con una sección recién marcada no la vuelve a mandar', async () => {
+  const r = await reader(); r.markSection();
+  await r.reset();
+  assert.deepEqual(r.calls.map((c) => c.url), ['/api/read/clear']);
+  assert.equal(r.hasTimer(7000), false);
 });

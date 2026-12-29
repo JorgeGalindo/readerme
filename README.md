@@ -6,6 +6,12 @@ Desde noviembre de 2026 nada de lo que corre en Vercel llama a una API de pago. 
 
 Los datos viven en Redis (Upstash, el mismo del registro de leídos). Hasta el 5 de diciembre de 2026 estaban en Vercel Blob, y el plan Hobby suspendió el almacén por pasarse del cupo: cada petición en frío listaba el almacén entero, que es la operación cara. La web se quedó en blanco hasta el cambio.
 
+## Aspecto
+
+Desde el 29 de diciembre de 2026: negro de noche y papel de día (según el sistema), una sola letra, DM Mono, que se sirve desde `static/letras/` (licencia OFL), y una sola tinta, el rojo con que los copistas pintaban el calderón (¶). El calderón es el logotipo, el icono (`static/icono.svg` y sus PNG) y la marca de cada párrafo del briefing. La Revista conserva su letra de libro.
+
+Las listas son filas, no tarjetas: el título entero, la fuente y dos botones. En Main los artículos van por días, y los mercados son una tira que se desliza de lado (en pantalla ancha, una cuadrícula), así que el primer artículo se ve sin bajar. Las siete pestañas caben en una fila desde 320 px y se quedan arriba al bajar, salvo en la Revista. Todas las páginas salen de `templates/_base.html`, y las listas, de `_lista.html`.
+
 ## Cómo funciona
 
 ```
@@ -45,10 +51,10 @@ Las funciones corren en París (`cdg1`, en `vercel.json`): más cerca de los per
 ### Main (`/main`)
 - **Mercados de predicción**: ocho eventos de Polymarket, dos por tema (geopolítica, economía, elecciones, IA). Ver «Mercados».
 - **Artículos**: orden cronológico. No hay scoring: lo que entra por RSS aparece aquí, y ahí van todas las suscripciones de Substack de Jorge. Ver «Fuentes».
-- Cada card: el título enlaza **directamente a la fuente original** (sin página intermedia), **Compartir** abre la hoja de compartir del sistema con título y enlace (o los copia si no la hay), **Leído** oculta la card y la apunta en el ledger.
+- Cada fila: el título enlaza **directamente a la fuente original** (sin página intermedia), el botón de compartir abre la hoja del sistema con título y enlace (o los copia si no la hay) y el del círculo la marca como leída: la oculta y la apunta en el ledger. **Marcar todo** hace lo mismo con el día o la fuente entera y deja siete segundos para deshacerlo.
 
 > **Por qué no es standalone en iOS.** Los templates omiten a propósito
-> `apple-mobile-web-app-capable`. En modo standalone (icono en la pantalla de
+> `apple-mobile-web-app-capable`, y el manifiesto dice `browser`. En modo standalone (icono en la pantalla de
 > inicio) iOS abre todo enlace saliente en un web view embebido, donde los
 > Universal Links no llegan nunca a la app de destino — comprobado en iPhone.
 > Corriendo en Safari, en cambio, tocar un post de Substack abre la app de
@@ -119,7 +125,7 @@ Hasta noviembre de 2026 los mercados eran una lista fija de *token ids*. Se reso
 - el evento debe seguir abierto, cerrar dentro de más de un día y superar un mínimo de volumen, así que el ruido del tipo «gas prices on November 7» se cae solo;
 - se descartan los distritos de una elección («Spain General Election: Biscay Winner») y, en elecciones, las primarias de EE. UU. («Nominee»);
 - dentro de un evento solo cuentan los mercados vivos: fuera los marcadores («Person H»), los cerrados y los que vencen en menos de un día, y en los de varias opciones las que no llegan al 1 %;
-- cada tarjeta enseña hasta tres opciones, de más a menos probable. Las escaleras de fechas («Sánchez out by…?») son acumuladas y van en orden de calendario.
+- cada tarjeta enseña hasta tres opciones, de más a menos probable, y debajo sus líneas del último mes, que dibuja `sparks` en `server.py`; una opción con menos de cinco días de histórico no se dibuja. Las escaleras de fechas («Sánchez out by…?») son acumuladas y van en orden de calendario.
 
 El histórico de 30 días sale de la API de datos de Polymarket (`/v2/prices-history`), de uno en uno. Hasta diciembre de 2026 salía del CLOB, que retiró esa ruta el día 11: los gráficos desaparecieron sin aviso y los reintentos se llevaban casi cuatro de los cinco minutos de la nightly. Por eso ahora un rechazo definitivo no se reintenta, cada lista tiene 30 segundos como mucho para los históricos (`HISTORY_BUDGET`) y lo que falte queda en `sources.json`. Si una noche no llega ningún evento, se conserva el fichero anterior.
 
@@ -193,7 +199,7 @@ funcionando igual sin tocar nada.
 
 El avance de los feeds RSS se confirma después de guardar `main.json`. Si falla ese guardado, las noticias se vuelven a recoger en el próximo intento; si falla la confirmación, se deduplican al reintentarlo. Los artefactos locales y el registro de lecturas se sustituyen de forma atómica para conservar la copia anterior ante una escritura fallida.
 
-«Leído» guarda una cola pendiente en el navegador antes de ocultar la tarjeta. Las lecturas se envían en orden y se reintentan al abrir otra página, recuperar la conexión, volver a la pestaña o tras un fallo temporal. Si el navegador impide guardar datos locales, la tarjeta permanece visible hasta que el servidor confirme. Al terminar la lista aparece «Todo leído por ahora» y se ocultan las secciones vacías.
+Marcar como leído guarda una cola pendiente en el navegador antes de ocultar la fila. «Marcar todo» la oculta también en el acto, pero no pasa a la cola hasta que ya no se puede deshacer o se sale de la página. Las lecturas se envían en orden y se reintentan al abrir otra página, recuperar la conexión, volver a la pestaña o tras un fallo temporal. Si el navegador impide guardar datos locales, la tarjeta permanece visible hasta que el servidor confirme. Al terminar la lista aparece «Todo leído por ahora» y se ocultan las secciones vacías.
 
 «Borrar leídos» espera al guardado en curso y comprueba que el servidor haya borrado el registro antes de eliminar la copia local y recargar. Si falla, conserva las lecturas y permite reintentar. En producción, un fallo de Redis devuelve un error recuperable: no se anuncia éxito guardando en un archivo temporal de la función. `static/read.js` comparte este comportamiento entre las cuatro páginas y normaliza las URL con los mismos casos de prueba que Python.
 
@@ -228,8 +234,8 @@ readerme/
 ├── app.py            # entry point para Vercel (re-exporta server.app)
 ├── storage.py        # adaptador Redis (prod) / filesystem (dev)
 ├── read_store.py     # adaptador KV (prod) / JSON local (dev)
-├── templates/        # portadas, index, espana, thinktanks, papers, ia, revista; macros _nav, _markets, _audio
-├── static/           # style.css, revista.css, portadas.js, markets.js, share.js, read.js, home.js
+├── templates/        # portadas, index, espana, thinktanks, papers, ia, revista; el esqueleto, _base; macros _lista, _nav, _markets, _audio, _iconos
+├── static/           # style.css, revista.css, portadas.js, share.js, read.js, home.js, audio.js, el icono y letras/
 ├── ops/              # plist de launchd del mini
 ├── data/             # feeds.json + profile.json (config); outputs en Redis
 ├── vercel.json       # región cdg1 + cron (02:00 UTC)
@@ -268,4 +274,4 @@ Estas pruebas simulan fallos de persistencia, cola de lecturas, reintentos, borr
 
 ## Stack
 
-Python 3.13 · Flask en Vercel Functions (cdg1) · Upstash Redis (artefactos y read ledger) · Vercel Cron · `claude -p` en el Mac mini (radar, briefing y guiones) · ElevenLabs Flash v2.5 · Chart.js · Polymarket Gamma + Data API · httpx + BeautifulSoup + lxml.
+Python 3.13 · Flask en Vercel Functions (cdg1) · Upstash Redis (artefactos y read ledger) · Vercel Cron · `claude -p` en el Mac mini (radar, briefing y guiones) · ElevenLabs Flash v2.5 · Polymarket Gamma + Data API · httpx + BeautifulSoup + lxml.

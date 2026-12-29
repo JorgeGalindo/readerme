@@ -35,8 +35,9 @@
     const date = new Date(iso);
     if (!iso || !Number.isFinite(date.getTime())) return false;
     time.dateTime = date.toISOString();
-    time.textContent = 'Consultado: ' + date.toLocaleString('es-ES', {
-      day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit',
+    const today = date.toDateString() === new Date().toDateString();
+    time.textContent = date.toLocaleString('es-ES', {
+      ...(today ? {} : { day: 'numeric', month: 'short' }), hour: 'numeric', minute: '2-digit',
     });
     return true;
   }

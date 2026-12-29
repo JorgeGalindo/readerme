@@ -1,71 +1,23 @@
-<!DOCTYPE html>
-<html lang="es">
-<head>
-  <meta charset="UTF-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  {# No apple-mobile-web-app-capable on purpose: standalone mode traps outbound
-     links in an embedded web view, so Universal Links never open the source app
-     (Substack et al). Running in Safari is what makes those links work. #}
-  <title>readerme</title>
-  <link rel="preconnect" href="https://fonts.googleapis.com">
-  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-  <link href="https://fonts.googleapis.com/css2?family=Roboto+Mono:ital,wght@0,300;0,400;0,500;0,600;0,700;1,400&display=swap" rel="stylesheet">
-  <link rel="stylesheet" href="/static/style.css">
-</head>
-{% from '_nav.html' import page_nav %}
+{% extends '_base.html' %}
+{% set active = 'main' %}
 {% from '_markets.html' import markets_block %}
 {% from '_audio.html' import audio_block %}
-<body>
-  <header>
-    <h1>readerme <span class="meta">{{ generated_at }} &middot; <span id="unreadCount">{{ articles|length }}</span> sin leer &middot; <a href="#" class="reset-link" onclick="event.preventDefault(); resetRead()">borrar leídos</a></span></h1>
-    {{ page_nav('main') }}
-    <p id="readStatus" class="read-status" role="status" hidden></p>
-  </header>
-
-  <main>
-    {% if not articles %}
-    <div class="empty">
-      <p>{{ 'Todo leído por ahora.' if has_items else 'Todavía no hay artículos.' }}</p>
-    </div>
-    {% endif %}
-
-    {{ audio_block(audio) }}
-
-    {{ markets_block(markets) }}
-
-    {% for article in articles %}
-    <article class="card" data-url="{{ article.source_url or article.title }}">
-      <h2>
-        {% if article.source_url %}
-        <a href="{{ article.app_url or article.source_url }}">{{ article.title }}</a>
-        {% else %}
-        {{ article.title }}
-        {% endif %}
-      </h2>
-      <p class="source-reason">
-        {{ article.site_name or 'Unknown' }}
-        {% if article.author %} &middot; {{ article.author }}{% endif %}
-      </p>
-      <div class="card-actions top-actions">
-        {% if article.source_url %}
-        <button class="btn-share" data-title="{{ article.title }}" data-url="{{ article.source_url }}" onclick="shareArticle(this)">Compartir</button>
-        {% endif %}
-        <button class="btn-read" onclick="markRead(this)">Leído</button>
-      </div>
-    </article>
-    {% endfor %}
-    <div id="readEmpty" class="empty" hidden><p>Todo leído por ahora.</p></div>
-  </main>
-
-  <footer>
-    <p>readerme &middot; tu lector de feeds personal</p>
-  </footer>
-
-  <script src="https://cdn.jsdelivr.net/npm/chart.js@4/dist/chart.umd.min.js"></script>
-  <script src="/static/markets.js"></script>
-
-  <script src="/static/read.js"></script>
-  <script src="/static/home.js"></script>
-  <script src="/static/share.js"></script>
-</body>
-</html>
+{% from '_lista.html' import cabecera, fila, vacio, sin_leer, pie %}
+{% block meta %}{{ sin_leer(total) }}{% endblock %}
+{% block main %}
+{% if not days %}{{ vacio(has_items, 'Todavía no hay artículos.') }}{% endif %}
+{{ audio_block(audio) }}
+{{ markets_block(markets) }}
+{% for day, articles in days %}
+<section class="bubble-section">
+  {{ cabecera(day) }}
+  {% for a in articles %}
+  {{ fila(a.title, a.app_url or a.source_url, a.source_url, a.site_name ~ (' · ' ~ a.author if a.author and a.author != a.site_name else ''), share=True) }}
+  {% endfor %}
+</section>
+{% endfor %}
+{% endblock %}
+{% block foot %}
+{{ pie(updated) }}
+<script src="/static/share.js"></script>
+{% endblock %}

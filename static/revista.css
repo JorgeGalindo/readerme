@@ -1,7 +1,8 @@
 /* The magazine «Viernes» as a web page: the look of its EPUB (estilo.css in the
    private repo viernes) with the colours of readerme, light and dark. */
 
-.revista { font-family: "Literata", Georgia, serif; font-weight: 400; font-size: 1.125rem; line-height: 1.6;
+.page-nav { position: relative; }  /* long reading: the tabs do not follow */
+.revista { font-family: "Literata", Georgia, serif; font-weight: 400; font-size: 1.125rem; line-height: 1.6; letter-spacing: normal; padding-top: 24px;
   padding-bottom: calc(64px + env(safe-area-inset-bottom)); }
 .revista article { overflow-wrap: break-word; }
 .revista img { display: block; max-width: 100%; height: auto; }
@@ -36,7 +37,7 @@
 .revista .destacado { font-family: "Newsreader", Georgia, serif; font-size: 1.45rem; line-height: 1.3; text-align: center; margin: 1.4em 0.5em; }
 .revista .firma { font-style: italic; }
 .revista .formula, .revista .video { text-align: center; margin: 0.8em 0; }
-.revista pre { font-family: "Roboto Mono", monospace; font-size: 0.8em; white-space: pre-wrap; margin: 1em 0; }
+.revista pre { font-family: var(--mono); font-size: 0.8em; white-space: pre-wrap; margin: 1em 0; }
 .revista table { display: block; overflow-x: auto; font-size: 0.82em; line-height: 1.4; border-collapse: collapse; margin: 1.4em 0; }
 .revista td, .revista th { border-bottom: 1px solid var(--border); padding: 0.3em 0.6em 0.3em 0; text-align: left; vertical-align: top; }
 
@@ -72,7 +73,7 @@
 
 @media (max-width: 640px) {
   .portada-revista { width: 100%; }
-  .revista .lamina { margin-inline: -24px; }  /* to the edges of the screen */
+  .revista .lamina { margin-inline: calc(var(--edge) * -1); }  /* to the edges of the screen */
 }
 
 @media (min-width: 641px) {

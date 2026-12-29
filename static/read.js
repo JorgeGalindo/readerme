@@ -5,11 +5,13 @@
   const READ_KEY = 'readerme_read';
   const PENDING_KEY = 'readerme_read_pending';
   const TTL = 60 * 86400000;
+  const UNDO_MS = 7000;
   const memory = Object.create(null);
   let storageAvailable = true;
   let active = null;
   let clearing = false;
   let retry = null;
+  let batch = null;
 
   function normUrl(raw) {
     if (typeof raw !== 'string') return '';
@@ -142,8 +144,55 @@
     return flush();
   };
 
+  // «Marcar todo» hides a whole section and can be undone for a few seconds.
+  // Until then the marks are only in this browser: nothing is queued or sent.
+  function undoNotice(message) {
+    const el = document.getElementById('readUndo');
+    if (!el) return;
+    el.querySelector('span').textContent = message;
+    el.hidden = !message;
+  }
+
+  function commit() {
+    if (!batch) return Promise.resolve();
+    const { urls, ts, timer } = batch;
+    clearTimeout(timer);
+    batch = null;
+    undoNotice('');
+    const pending = load(PENDING_KEY);
+    for (const url of urls) pending[url] = ts;
+    save(PENDING_KEY, pending);
+    return flush();
+  }
+
+  window.markSection = function (btn) {
+    if (clearing) return;
+    commit();
+    const cards = [...btn.closest('.bubble-section').querySelectorAll('.card[data-url]')];
+    const urls = [...new Set(cards.filter((c) => c.style.display !== 'none').map((c) => normUrl(c.dataset.url)).filter(Boolean))];
+    if (!urls.length) return;
+    const read = load(READ_KEY), ts = Date.now();
+    for (const url of urls) read[url] = ts;
+    save(READ_KEY, read);
+    batch = { urls, ts, timer: setTimeout(commit, UNDO_MS) };
+    undoNotice(urls.length === 1 ? '1 marcado como leído' : urls.length + ' marcados como leídos');
+    paint();
+  };
+
+  window.undoSection = function () {
+    if (!batch) return;
+    clearTimeout(batch.timer);
+    const read = load(READ_KEY);
+    for (const url of batch.urls) delete read[url];
+    batch = null;
+    save(READ_KEY, read);
+    undoNotice('');
+    paint();
+  };
+
   window.resetRead = async function () {
     if (clearing || !window.confirm('¿Borrar el registro de artículos leídos? Volverán a aparecer todos.')) return;
+    if (batch) { clearTimeout(batch.timer); batch = null; undoNotice(''); }
     clearing = true;
     clearTimeout(retry);
     status('Borrando el registro…');
@@ -166,8 +215,11 @@
   };
 
   window.addEventListener('online', flush);
+  // Leaving the page closes the chance to undo; what is queued goes out from the next one.
+  window.addEventListener('pagehide', commit);
   document.addEventListener('visibilitychange', () => {
     if (document.visibilityState === 'visible') { paint(); flush(); }
+    else commit();
   });
   window.addEventListener('storage', (event) => {
     if (event.key === READ_KEY || event.key === PENDING_KEY) { paint(); flush(); }

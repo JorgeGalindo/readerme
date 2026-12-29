@@ -239,7 +239,9 @@ class IaPageTests(unittest.TestCase):
              patch.object(server.read_store, "load", return_value={"https://x.org/METR/1": "date"}):
             page = BeautifulSoup(server.app.test_client().get("/ia").data, "html.parser")
         self.assertEqual([h.get_text() for h in page.select(".section-title")], ["OpenAI", "Anthropic"])
-        self.assertEqual(" ".join(page.select_one(".source-reason").get_text().split()), "Research · Resumen")
+        self.assertEqual(page.select_one(".card-source").get_text(), "Research")
+        self.assertEqual(page.select_one(".card-note").get_text(), "Resumen")
+        self.assertEqual(page.select_one("#unreadCount").get_text(), "3")
         self.assertEqual(page.select_one(".page-nav .active").get_text(), "IA")
 
 

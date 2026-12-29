@@ -7,10 +7,9 @@
   <audio class="audio-player" controls preload="none" playsinline
          src="{{ audio.src }}" data-title="readerme · {{ audio.label }}"></audio>
   <details class="audio-text">
-    <summary>Texto del resumen</summary>
+    <summary>Leer el texto</summary>
     {% for p in audio.text.split('\n\n') if p.strip() %}<p>{{ p.strip() }}</p>{% endfor %}
   </details>
-  <p class="briefing-meta">Guion de Claude y voz de ElevenLabs · {{ audio.at }}</p>
 </section>
 <script src="/static/audio.js" defer></script>
 {% endif %}
