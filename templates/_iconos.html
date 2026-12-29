@@ -1,10 +1,3 @@
-{# Line drawings, as thick as the type. The logo is the icon of the app, simplified: the Earth with reading glasses. #}
-{% macro logo() %}
-<svg class="logo" viewBox="2 0 30 24" aria-hidden="true">
-  <radialGradient id="mar" cx=".36" cy=".26" r=".88"><stop offset="0" stop-color="#79b3ff"/><stop offset=".45" stop-color="#1f58e4"/><stop offset="1" stop-color="#081657"/></radialGradient>
-  <circle cx="17" cy="12" r="11.2" fill="url(#mar)"/>
-  <g fill="#fff" fill-opacity=".18" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="11" cy="12.9" r="4.9"/><circle cx="23" cy="12.9" r="4.9"/><path d="M15.7 11.6q1.3-1.3 2.6 0M6.1 11.8 4 10.7M27.9 11.8 30 10.7" fill="none"/></g>
-</svg>
-{% endmacro %}
+{# Line drawings, as thick as the type. #}
 {% macro leido() %}<svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9.2"/><path d="m8.2 12.4 2.7 2.6 5-5.6"/></svg>{% endmacro %}
 {% macro compartir() %}<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8.4 7.4 12 3.8l3.6 3.6M12 4v11M8 10.6H5.8v9.6h12.4v-9.6H16"/></svg>{% endmacro %}

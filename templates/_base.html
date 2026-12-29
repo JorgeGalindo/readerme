@@ -6,7 +6,6 @@
    Universal Links never open the source app (Substack et al). Running in Safari
    is what makes those links work. #}
 {% from '_nav.html' import page_nav %}
-{% from '_iconos.html' import logo %}
 <html lang="es">
 <head>
   <meta charset="UTF-8">
@@ -24,7 +23,7 @@
 </head>
 <body>
   <header>
-    <h1 class="marca"><a href="/">{{ logo() }}<span>reader<b>me</b></span></a></h1>
+    <h1 class="marca"><a href="/">reader<b>me</b></a></h1>
     <div class="meta">{% block meta %}{% endblock %}</div>
   </header>
   {{ page_nav(active) }}
