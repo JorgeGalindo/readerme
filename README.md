@@ -8,7 +8,7 @@ Los datos viven en Redis (Upstash, el mismo del registro de leídos). Hasta el 5
 
 ## Aspecto
 
-Desde el 29 de diciembre de 2026: negro de noche y papel de día (según el sistema), una sola letra, DM Mono, que se sirve desde `static/letras/` (licencia OFL), y una sola tinta, el rojo con que los copistas pintaban el calderón (¶). El calderón es el logotipo, el icono (`static/icono.svg` y sus PNG) y la marca de cada párrafo del briefing. La Revista conserva su letra de libro.
+Desde el 29 de diciembre de 2026: negro de noche y papel de día (según el sistema), una sola letra, DM Mono, que se sirve desde `static/letras/` (licencia OFL), y una sola tinta, el azul del icono. El icono (`static/icono.svg` y sus PNG) es la Tierra con gafas de leer, de la misma familia que el sol en el visor de cazaelsol y la luna con cascos de podcastme; en la cabecera va simplificado (`templates/_iconos.html`). La Revista conserva su letra de libro.
 
 Las listas son filas, no tarjetas: el título entero, la fuente y dos botones. En Main los artículos van por días, y los mercados son una tira que se desliza de lado (en pantalla ancha, una cuadrícula), así que el primer artículo se ve sin bajar. Las siete pestañas caben en una fila desde 320 px y se quedan arriba al bajar, salvo en la Revista. Todas las páginas salen de `templates/_base.html`, y las listas, de `_lista.html`.
 

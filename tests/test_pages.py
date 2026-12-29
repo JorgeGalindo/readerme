@@ -97,7 +97,7 @@ class IconTests(unittest.TestCase):
             for route in ("/", "/main", "/espana", "/thinktanks", "/papers", "/ia", "/revista"):
                 with self.subTest(route=route):
                     page = BeautifulSoup(client.get(route).data, "html.parser")
-                    self.assertEqual(page.select_one('link[rel="apple-touch-icon"]')["href"], "/static/icono-180.png")
+                    self.assertRegex(page.select_one('link[rel="apple-touch-icon"]')["href"], r"^/static/icono-180\.png\?v=")
                     self.assertIsNone(page.select_one('meta[name="apple-mobile-web-app-capable"]'))
         manifest = client.get("/static/readerme.webmanifest")
         self.assertEqual(manifest.get_json(force=True)["display"], "browser")
