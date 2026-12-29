@@ -1,5 +1,6 @@
 /* readerme: paper by day and black by night, one typeface (DM Mono) and one ink.
-   No colour: what stands out does so by being lighter or darker. */
+   No colour but a red dot, the one of the icon: what stands out does so by being
+   lighter or darker. */
 
 @font-face { font-family: "DM Mono"; font-weight: 300; font-display: swap; src: url(letras/dm-mono-300.woff2) format("woff2"); unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD; }
 @font-face { font-family: "DM Mono"; font-weight: 400; font-display: swap; src: url(letras/dm-mono-400.woff2) format("woff2"); unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD; }
@@ -54,7 +55,7 @@ header, main, footer { max-width: var(--max-width); margin-inline: auto; padding
 header { display: flex; align-items: center; justify-content: space-between; gap: 12px; min-height: 56px; padding-top: 6px; }
 .marca { font-size: 1.05rem; font-weight: 500; letter-spacing: -0.05em; }
 .marca a { color: inherit; text-decoration: none; }
-.marca b { font-weight: 500; color: var(--text-secondary); }
+.marca b { font-weight: 500; color: #e8361f; }
 .meta { display: flex; align-items: center; gap: 0.5em; font-size: 0.78rem; color: var(--text-secondary); white-space: nowrap; }
 
 /* The seven tabs fit in one row on a phone, from 320 px wide. */
