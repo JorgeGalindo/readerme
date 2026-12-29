@@ -119,7 +119,7 @@ class ReadApiTests(unittest.TestCase):
                     response = self.client.get(route)
                     self.assertEqual(response.status_code, 200)
                     html = response.get_data(as_text=True)
-                    self.assertEqual(html.count('src="/static/read.js"'), 1)
+                    self.assertEqual(html.count('src="/static/read.js?v='), 1)
                     self.assertIn('id="readStatus"', html)
             response = self.client.get("/static/read.js")
             try:

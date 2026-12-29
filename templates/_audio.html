@@ -11,6 +11,6 @@
     {% for p in audio.text.split('\n\n') if p.strip() %}<p>{{ p.strip() }}</p>{% endfor %}
   </details>
 </section>
-<script src="/static/audio.js" defer></script>
+<script src="{{ static('audio.js') }}" defer></script>
 {% endif %}
 {% endmacro %}

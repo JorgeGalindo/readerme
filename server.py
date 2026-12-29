@@ -5,9 +5,12 @@ summary of each tab) run on the Mac mini with `claude -p`, see spain_ai.py and
 audio_ai.py. The pages only read what the mini left in Redis.
 """
 
+import hashlib
 import os
+import pathlib
 import traceback
 from datetime import datetime, timezone
+from functools import cache
 from itertools import groupby
 from zoneinfo import ZoneInfo
 
@@ -25,6 +28,27 @@ import storage
 import portadas
 
 app = Flask(__name__)
+
+
+@cache
+def _print_of(name: str) -> str:
+    return hashlib.sha1((pathlib.Path(app.static_folder) / name).read_bytes()).hexdigest()[:8]
+
+
+@app.template_global("static")
+def static_url(name: str) -> str:
+    """/static/<name> with the print of its content, so a browser can keep it for
+    good. Vercel dates every file alike, and Flask tells a new version by date
+    and size: without the print, an edit of the same size went unnoticed."""
+    return f"/static/{name}?v={_print_of(name)}"
+
+
+@app.after_request
+def keep_static_files(response):
+    fixed = request.args.get("v") or request.path.startswith("/static/letras/")
+    if request.path.startswith("/static/") and fixed and response.status_code in (200, 206, 304):
+        response.headers["Cache-Control"] = "public, max-age=31536000, s-maxage=31536000, immutable"
+    return response
 
 
 def _es_number(value: float) -> str:

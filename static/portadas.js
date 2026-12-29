@@ -5,6 +5,9 @@
   // request, so a fast paper never waits for a slow one.
   const STALE_MS = 3 * 60 * 1000;
   const REQUEST_TIMEOUT_MS = 15000;
+  // Some papers turn the server away now and then (El País answers 403): their
+  // last headline stays for a while instead of leaving the row empty.
+  const KEEP_MS = 3 * 60 * 60 * 1000;
   const savedKey = 'readerme:portadas:v2';
   const button = document.getElementById('refreshPortadas');
   const status = document.getElementById('portadasStatus');
@@ -75,7 +78,9 @@
       if (!response.ok) throw new Error('HTTP ' + response.status);
       const data = await response.json();
       if (!data || data.id !== row.dataset.source) throw new Error('Respuesta incompleta');
-      const headline = { title: data.title, url: data.url };
+      const before = saved.headlines[row.dataset.source];
+      const headline = !data.title && before && before.title && Date.now() - before.at < KEEP_MS
+        ? before : { title: data.title, url: data.url, at: Date.now() };
       saved.headlines[row.dataset.source] = headline;
       renderRow(row, headline);
       return true;

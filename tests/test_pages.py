@@ -78,6 +78,17 @@ class PaperTests(unittest.TestCase):
         self.assertEqual([t.get_text() for t in page.select(".card-source")], ["Ann Lee, Bob Ray", "Carl Fox"])
 
 
+class StaticTests(unittest.TestCase):
+    def test_files_with_their_print_are_kept_and_the_rest_are_asked_again(self):
+        client = server.app.test_client()
+        url = server.static_url("style.css")
+        self.assertRegex(url, r"^/static/style\.css\?v=[0-9a-f]{8}$")
+        for path, kept in ((url, True), ("/static/letras/dm-mono-400.woff2", True), ("/static/style.css", False)):
+            with self.subTest(path=path), client.get(path) as response:
+                self.assertEqual(response.status_code, 200)
+                self.assertEqual("immutable" in response.headers["Cache-Control"], kept)
+
+
 class IconTests(unittest.TestCase):
     def test_every_tab_has_the_icon_and_none_asks_to_open_as_an_app(self):
         client = server.app.test_client()

@@ -84,9 +84,25 @@ test('each row updates on its own: a fast paper does not wait for a slow one', a
   assert.equal(page.button.disabled, false);
 });
 
-test('a paper the server could not read links to its home page; a failed request keeps the old title', async () => {
+test('a paper the server could not read keeps its headline for three hours; then it links to its home page', async () => {
   const page = setup(); await flush(); await flush();
-  page.advance(5 * 60 * 1000);
+  const refuse = async (url) => ({ ok: true, json: async () => ({ id: idOf(url), title: null, url: null }) });
+  page.setFetch(refuse);
+  page.advance(2 * 60 * 60 * 1000);
+  await page.click(); await page.click();
+  assert.deepEqual(page.titles(), ['Titular de elpais', 'Titular de abc']);
+  const reopened = setup({ fetcher: refuse, storage: page.storage, now: NOW + 2.5 * 60 * 60 * 1000 });
+  await flush(); await flush();
+  assert.deepEqual(reopened.titles(), ['Titular de elpais', 'Titular de abc']);
+  page.advance(2 * 60 * 60 * 1000);
+  await page.click();
+  assert.deepEqual(page.titles(), Array(2).fill('No disponible · abrir portada'));
+  assert.equal(page.rows[0].headline.children[0].href, 'https://elpais.com/');
+});
+
+test('a failed request keeps the old title', async () => {
+  const page = setup(); await flush(); await flush();
+  page.advance(5 * 60 * 60 * 1000);
   page.setFetch(async (url) => idOf(url) === 'elpais'
     ? { ok: true, json: async () => ({ id: 'elpais', title: null, url: null }) }
     : Promise.reject(new Error('offline')));

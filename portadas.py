@@ -88,8 +88,11 @@ def fetch_headline(paper: Newspaper, client: httpx.Client) -> dict:
         headline = extract_headline(response.text, paper)
         if headline:
             result["title"], result["url"] = headline
+        else:
+            logger.warning("Portada %s: no headline in %s (%d characters)", paper.id, response.url, len(response.text))
     except (httpx.HTTPError, ValueError) as exc:
-        logger.info("Portada %s unavailable: %s", paper.id, type(exc).__name__)
+        logger.warning("Portada %s unavailable: %s", paper.id,
+                       exc.response.status_code if isinstance(exc, httpx.HTTPStatusError) else type(exc).__name__)
     return result
 
 

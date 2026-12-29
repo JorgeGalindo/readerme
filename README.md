@@ -40,7 +40,7 @@ Al abrir Portadas: /api/portadas/<medio>, una petición por periódico
 
 ### Portadas (`/`)
 
-La primera pestaña: medio y titular principal enlazado. Al abrirla, y al volver a la app, se consultan de nuevo las portadas si lo guardado tiene más de tres minutos; el botón **Actualizar** fuerza la consulta. Cada periódico es una petición propia (`/api/portadas/<id>`), así que cada fila se rellena en cuanto su medio responde y un medio lento no retiene a los demás. Mientras se actualiza, el titular anterior se ve atenuado. Si un medio no responde o cambia su HTML, se muestra «No disponible · abrir portada».
+La primera pestaña: medio y titular principal enlazado. Al abrirla, y al volver a la app, se consultan de nuevo las portadas si lo guardado tiene más de tres minutos; el botón **Actualizar** fuerza la consulta. Cada periódico es una petición propia (`/api/portadas/<id>`), así que cada fila se rellena en cuanto su medio responde y un medio lento no retiene a los demás. Mientras se actualiza, el titular anterior se ve atenuado. Si un medio no responde, rechaza al servidor (El País da un 403 a ratos) o cambia su HTML, se queda su último titular durante tres horas; después, «No disponible · abrir portada». El motivo queda en el registro de Vercel.
 
 La última consulta se guarda en este navegador. En iOS, al volver a la app, se abre Portadas; lo mismo al regresar de una noticia.
 

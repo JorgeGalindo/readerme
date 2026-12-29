@@ -36,6 +36,6 @@
 </footer>
 <p id="readStatus" class="read-status" role="status" hidden></p>
 <p id="readUndo" class="read-status" role="status" hidden><span></span><button type="button" onclick="undoSection()">Deshacer</button></p>
-<script src="/static/read.js"></script>
-<script src="/static/home.js"></script>
+<script src="{{ static('read.js') }}"></script>
+<script src="{{ static('home.js') }}"></script>
 {% endmacro %}
